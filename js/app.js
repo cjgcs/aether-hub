@@ -1,0 +1,1724 @@
+/* ==========================================================================
+   AETHER // Grand Cover + 4 Secondary Views Controller
+   - Grand Bento Cover landing page with live Pomodoro, Mini 3D Globe, News & Old Almanac
+   - Click any event on 3D Globe / Cover / Event List -> drills directly into 2D Flat Map
+   - Full Old Chinese Almanac + 24-Hour / 12-Shichen Hourly Yi-Ji
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  var Storage = window.Aether.Storage;
+  var Sync = window.Aether.Sync;
+  var AudioEngine = window.Aether.Audio;
+  var Markdown = window.Aether.Markdown;
+  var Almanac = window.Aether.Almanac;
+  var World = window.Aether.World;
+  var News = window.Aether.News;
+
+  var DIAL_RADIUS = 96;
+  var DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
+  var COVER_DIAL_CIRC = 2 * Math.PI * 50;
+  var DEFAULT_TITLE = 'AETHER // 效率与世界简报工作台';
+
+  // Core State
+  var store = Storage.load();
+  var selectedDate = Storage.todayKey();
+  var activeView = 'cover'; // 'cover' | 'workspace' | 'world' | 'news' | 'almanac'
+
+  // Workspace UI State
+  var todoFilter = 'all';
+  var newTaskPriority = 'P1';
+  var newTaskEst = 2;
+  var mdViewMode = 'preview';
+  var dragTaskId = null;
+
+  // World Events UI State
+  var worldViewport = null;
+  var coverMiniGlobe = null;
+  var selectedEventId = null;
+  var eventCatFilter = 'all';
+
+  // News UI State
+  var newsChannel = 'all';
+  var newsSearch = '';
+
+  // Almanac & History UI State
+  var hourlyViewMode = '24h'; // '24h' | 'shichen'
+  var historyCatFilter = 'all';
+  var historyItems = [];
+  var historySource = 'offline';
+
+  // Timer State
+  var timer = {
+    mode: 'focus',
+    running: false,
+    totalSec: store.settings.focusMin * 60,
+    remainingSec: store.settings.focusMin * 60,
+    endAt: null,
+    startedAtDate: null,
+    intervalId: null,
+    cycleCount: 1
+  };
+
+  var dom = {};
+  function $(id) { return document.getElementById(id); }
+
+  function cacheDom() {
+    dom.brandHome = $('brand-home');
+    dom.btnBackCover = $('btn-back-cover');
+    dom.dateLabel = $('date-label');
+    dom.weekdayLabel = $('weekday-label');
+    dom.datePicker = $('date-picker');
+    dom.btnPrevDay = $('btn-prev-day');
+    dom.btnNextDay = $('btn-next-day');
+    dom.btnJumpToday = $('btn-jump-today');
+
+    dom.miniPomoPill = $('mini-pomo-pill');
+    dom.miniPomoTime = $('mini-pomo-time');
+    dom.miniPomoState = $('mini-pomo-state');
+    dom.kpiClock = $('kpi-clock');
+    dom.btnSyncPill = $('btn-sync-pill');
+    dom.syncPillText = $('sync-pill-text');
+    dom.btnClearDemo = $('btn-clear-demo');
+    dom.btnToggleTheme = $('btn-toggle-theme');
+    dom.btnEnterHud = $('btn-enter-hud');
+    dom.btnOpenSettings = $('btn-open-settings');
+
+    // View 0: Grand Cover
+    dom.coverGreeting = $('cover-greeting');
+    dom.coverSub = $('cover-sub');
+    dom.coverShichenText = $('cover-shichen-text');
+    dom.coverKpiMins = $('cover-kpi-mins');
+    dom.coverKpiPomos = $('cover-kpi-pomos');
+    dom.coverKpiTasks = $('cover-kpi-tasks');
+    dom.coverDialProgress = $('cover-dial-progress');
+    dom.coverTimerDisplay = $('cover-timer-display');
+    dom.coverTimerState = $('cover-timer-state');
+    dom.btnCoverTimerToggle = $('btn-cover-timer-toggle');
+    dom.coverTodoList = $('cover-todo-list');
+    dom.coverGlobeCanvas = $('cover-globe-canvas');
+    dom.coverEventList = $('cover-event-list');
+    dom.coverNewsList = $('cover-news-list');
+    dom.coverAlmLunar = $('cover-alm-lunar');
+    dom.coverAlmGz = $('cover-alm-gz');
+    dom.coverAlmGod = $('cover-alm-god');
+    dom.coverAlmYi = $('cover-alm-yi');
+    dom.coverAlmJi = $('cover-alm-ji');
+    dom.coverHourTitle = $('cover-hour-title');
+    dom.coverHourLuck = $('cover-hour-luck');
+    dom.coverHourDetail = $('cover-hour-detail');
+    dom.coverHistMmdd = $('cover-hist-mmdd');
+    dom.coverHistList = $('cover-hist-list');
+
+    // View 1: Workspace
+    dom.kpiFocusMins = $('kpi-focus-mins');
+    dom.kpiPomodoros = $('kpi-pomodoros');
+    dom.kpiCompletion = $('kpi-completion');
+    dom.briefAlmanacText = $('brief-almanac-text');
+    dom.briefWorldText = $('brief-world-text');
+    dom.briefNewsText = $('brief-news-text');
+    dom.briefHistoryText = $('brief-history-text');
+
+    dom.mainDialTicks = $('main-dial-ticks');
+    dom.mainDialProgress = $('main-dial-progress');
+    dom.timerStatusBadge = $('timer-status-badge');
+    dom.timerDisplay = $('timer-display');
+    dom.timerCycleInfo = $('timer-cycle-info');
+    dom.lockedTargetBox = $('locked-target-box');
+    dom.lockedTargetTitle = $('locked-target-title');
+    dom.lockedTargetPips = $('locked-target-pips');
+    dom.btnUnlockTask = $('btn-unlock-task');
+    dom.btnTimerToggle = $('btn-timer-toggle');
+    dom.timerToggleIcon = $('timer-toggle-icon');
+    dom.timerToggleText = $('timer-toggle-text');
+    dom.btnTimerReset = $('btn-timer-reset');
+    dom.btnTimerSkip = $('btn-timer-skip');
+    dom.audioEq = $('audio-eq');
+    dom.audioVolume = $('audio-volume');
+    dom.audioVolVal = $('audio-vol-val');
+
+    dom.todoCountBadge = $('todo-count-badge');
+    dom.rolloverBanner = $('rollover-banner');
+    dom.rolloverMsg = $('rollover-msg');
+    dom.btnRolloverAccept = $('btn-rollover-accept');
+    dom.btnRolloverDismiss = $('btn-rollover-dismiss');
+    dom.todoAddForm = $('todo-add-form');
+    dom.todoInput = $('todo-input');
+    dom.todoEstVal = $('todo-est-val');
+    dom.btnEstMinus = $('btn-est-minus');
+    dom.btnEstPlus = $('btn-est-plus');
+    dom.todoList = $('todo-list');
+
+    dom.meterEnergy = $('meter-energy');
+    dom.meterFocus = $('meter-focus');
+    dom.valEnergy = $('val-energy');
+    dom.valFocus = $('val-focus');
+    dom.trendSummary = $('trend-summary');
+    dom.trendChart = $('trend-chart');
+    dom.refHighlight = $('ref-highlight');
+    dom.refFriction = $('ref-friction');
+    dom.refTomorrow = $('ref-tomorrow');
+    dom.refNotes = $('ref-notes');
+
+    dom.toggleYaml = $('toggle-yaml');
+    dom.toggleBriefing = $('toggle-briefing');
+    dom.btnCopyMd = $('btn-copy-md');
+    dom.copyMdText = $('copy-md-text');
+    dom.btnExportMd = $('btn-export-md');
+    dom.mdPreview = $('md-preview');
+    dom.mdRaw = $('md-raw');
+
+    // View 2: World
+    dom.worldGlobeCanvas = $('world-globe-canvas');
+    dom.worldMapCanvas = $('world-map-canvas');
+    dom.worldTooltip = $('world-tooltip');
+    dom.toggleGlobeSpin = $('toggle-globe-spin');
+    dom.wrapAutoRotate = $('wrap-auto-rotate');
+    dom.worldStageHint = $('world-stage-hint');
+    dom.worldCountBadge = $('world-count-badge');
+    dom.eventSpotlight = $('event-spotlight');
+    dom.worldEventList = $('world-event-list');
+    dom.btnOpenAddEvent = $('btn-open-add-event');
+    dom.addEventDialog = $('add-event-dialog');
+    dom.formAddEvent = $('form-add-event');
+    dom.btnCloseAddEvent = $('btn-close-add-event');
+    dom.btnCancelAddEvent = $('btn-cancel-add-event');
+    dom.evInPreset = $('ev-in-preset');
+    dom.evInTitle = $('ev-in-title');
+    dom.evInCat = $('ev-in-cat');
+    dom.evInLoc = $('ev-in-loc');
+    dom.evInLat = $('ev-in-lat');
+    dom.evInLng = $('ev-in-lng');
+    dom.evInSummary = $('ev-in-summary');
+
+    // View 3: News
+    dom.newsSearch = $('news-search');
+    dom.btnRefreshNews = $('btn-refresh-news');
+    dom.btnOpenAddNews = $('btn-open-add-news');
+    dom.newsStatusText = $('news-status-text');
+    dom.newsGrid = $('news-grid');
+    dom.addNewsDialog = $('add-news-dialog');
+    dom.formAddNews = $('form-add-news');
+    dom.btnCloseAddNews = $('btn-close-add-news');
+    dom.btnCancelAddNews = $('btn-cancel-add-news');
+    dom.nwInTitle = $('nw-in-title');
+    dom.nwInCh = $('nw-in-ch');
+    dom.nwInSource = $('nw-in-source');
+    dom.nwInSummary = $('nw-in-summary');
+    dom.nwInUrl = $('nw-in-url');
+
+    // View 4: Old Almanac + Hourly + History
+    dom.almYm = $('alm-ym');
+    dom.almDay = $('alm-day');
+    dom.almWeek = $('alm-week');
+    dom.almLunarMain = $('alm-lunar-main');
+    dom.almDutyGod = $('alm-duty-god');
+    dom.almGanzhi = $('alm-ganzhi');
+    dom.almTerm = $('alm-term');
+    dom.almYi = $('alm-yi');
+    dom.almJi = $('alm-ji');
+    dom.almJianchu = $('alm-jianchu');
+    dom.almNayin = $('alm-nayin');
+    dom.almMansion = $('alm-mansion');
+    dom.almClash = $('alm-clash');
+    dom.almDirs = $('alm-dirs');
+    dom.almTaishen = $('alm-taishen');
+    dom.almJishen = $('alm-jishen');
+    dom.almXiongshen = $('alm-xiongshen');
+    dom.almPengzu = $('alm-pengzu');
+    dom.almTip = $('alm-tip');
+    dom.hourlyGrid = $('hourly-grid');
+    dom.historyMmddBadge = $('history-mmdd-badge');
+    dom.historySourceTag = $('history-source-tag');
+    dom.btnSyncHistory = $('btn-sync-history');
+    dom.historyTimeline = $('history-timeline');
+
+    // HUD & Settings
+    dom.hudOverlay = $('hud-overlay');
+    dom.btnExitHud = $('btn-exit-hud');
+    dom.hudDialTicks = $('hud-dial-ticks');
+    dom.hudDialProgress = $('hud-dial-progress');
+    dom.hudStatusBadge = $('hud-status-badge');
+    dom.hudTimerDisplay = $('hud-timer-display');
+    dom.hudCycleInfo = $('hud-cycle-info');
+    dom.hudTargetTitle = $('hud-target-title');
+    dom.hudTargetPips = $('hud-target-pips');
+    dom.btnHudToggle = $('btn-hud-toggle');
+    dom.btnHudReset = $('btn-hud-reset');
+    dom.btnHudSkip = $('btn-hud-skip');
+
+    dom.settingsDialog = $('settings-dialog');
+    dom.btnCloseSettings = $('btn-close-settings');
+    dom.syncStatusDesc = $('sync-status-desc');
+    dom.cfgSyncPass = $('cfg-sync-pass');
+    dom.btnSyncConnect = $('btn-sync-connect');
+    dom.btnSyncPull = $('btn-sync-pull');
+    dom.btnSyncPush = $('btn-sync-push');
+    dom.btnSyncDisconnect = $('btn-sync-disconnect');
+    dom.cfgFocusMin = $('cfg-focus-min');
+    dom.cfgShortMin = $('cfg-short-min');
+    dom.cfgLongMin = $('cfg-long-min');
+    dom.cfgAutoStartBreak = $('cfg-auto-start-break');
+    dom.cfgSoundChime = $('cfg-sound-chime');
+    dom.btnSaveSettings = $('btn-save-settings');
+    dom.btnTestChime = $('btn-test-chime');
+    dom.btnExportJson = $('btn-export-json');
+    dom.inputImportJson = $('input-import-json');
+    dom.btnLoadDemo = $('btn-load-demo');
+
+    dom.toastStack = $('toast-stack');
+  }
+
+  function currentDay() { return Storage.ensureDay(store, selectedDate); }
+  function persist() {
+    store.updatedAt = Date.now();
+    Storage.save(store);
+    if (Sync) Sync.schedulePush(store);
+  }
+
+  function showToast(message, variant) {
+    var el = document.createElement('div');
+    el.className = 'toast' + (variant ? ' ' + variant : '');
+    el.textContent = message;
+    dom.toastStack.appendChild(el);
+    setTimeout(function () {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(6px)';
+      el.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 260);
+    }, 2600);
+  }
+
+  /* ========================================================================
+     Theme & Multi-Page Navigation (Grand Cover <-> 4 Secondary Pages)
+     ======================================================================== */
+
+  function applyTheme(theme) {
+    var t = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+    store.settings.theme = t;
+    var sun = dom.btnToggleTheme.querySelector('.icon-sun');
+    var moon = dom.btnToggleTheme.querySelector('.icon-moon');
+    if (sun && moon) {
+      sun.classList.toggle('hidden', t === 'dark');
+      moon.classList.toggle('hidden', t !== 'dark');
+    }
+  }
+
+  function switchView(viewName) {
+    var valid = ['cover', 'workspace', 'world', 'news', 'almanac'];
+    if (valid.indexOf(viewName) === -1) viewName = 'cover';
+    activeView = viewName;
+
+    valid.forEach(function (v) {
+      var el = $('view-' + v);
+      if (el) {
+        el.classList.toggle('hidden', v !== viewName);
+        el.classList.toggle('active', v === viewName);
+      }
+    });
+
+    dom.btnBackCover.classList.toggle('hidden', viewName === 'cover');
+
+    document.querySelectorAll('.nav-tab, .mob-tab').forEach(function (btn) {
+      var isAct = btn.dataset.view === viewName;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
+    });
+
+    if (coverMiniGlobe) coverMiniGlobe.setVisible(viewName === 'cover');
+    if (worldViewport) worldViewport.setVisible(viewName === 'world');
+
+    if (viewName === 'cover') renderCoverView();
+    else if (viewName === 'world') renderWorldView();
+    else if (viewName === 'news') renderNewsView();
+    else if (viewName === 'almanac') renderAlmanacView();
+
+    renderMiniPomoPill();
+  }
+
+  function openEventIn2DMap(ev) {
+    if (!ev) return;
+    selectedEventId = ev.id;
+    switchView('world');
+    if (worldViewport) {
+      worldViewport.jumpTo2DForEvent(ev);
+    }
+    renderWorldSidebar();
+    showToast('已定位至 2D 平面地图：' + ev.location, 'success');
+  }
+
+  /* ========================================================================
+     SVG Precision Dial & Timer Engine
+     ======================================================================== */
+
+  function buildDialTicks(container) {
+    var svgNS = 'http://www.w3.org/2000/svg';
+    container.innerHTML = '';
+    for (var i = 0; i < 60; i++) {
+      var angle = (i * 6 - 90) * (Math.PI / 180);
+      var isMajor = i % 5 === 0;
+      var rOuter = 112;
+      var rInner = isMajor ? 104 : 108;
+      var line = document.createElementNS(svgNS, 'line');
+      line.setAttribute('x1', (130 + rInner * Math.cos(angle)).toFixed(2));
+      line.setAttribute('y1', (130 + rInner * Math.sin(angle)).toFixed(2));
+      line.setAttribute('x2', (130 + rOuter * Math.cos(angle)).toFixed(2));
+      line.setAttribute('y2', (130 + rOuter * Math.sin(angle)).toFixed(2));
+      line.setAttribute('class', isMajor ? 'dial-tick major' : 'dial-tick');
+      container.appendChild(line);
+    }
+  }
+
+  function initDials() {
+    buildDialTicks(dom.mainDialTicks);
+    buildDialTicks(dom.hudDialTicks);
+    [dom.mainDialProgress, dom.hudDialProgress].forEach(function (circle) {
+      circle.style.strokeDasharray = String(DIAL_CIRCUMFERENCE);
+      circle.style.strokeDashoffset = '0';
+    });
+    if (dom.coverDialProgress) {
+      dom.coverDialProgress.style.strokeDasharray = String(COVER_DIAL_CIRC);
+      dom.coverDialProgress.style.strokeDashoffset = '0';
+    }
+  }
+
+  function formatMMSS(sec) {
+    var s = Math.max(0, Math.ceil(sec));
+    return Storage.pad2(Math.floor(s / 60)) + ':' + Storage.pad2(s % 60);
+  }
+
+  function formatHHMM(dateObj) {
+    return Storage.pad2(dateObj.getHours()) + ':' + Storage.pad2(dateObj.getMinutes());
+  }
+
+  function getModeDurationSec(mode) {
+    if (mode === 'shortBreak') return (store.settings.shortBreakMin || 5) * 60;
+    if (mode === 'longBreak') return (store.settings.longBreakMin || 15) * 60;
+    return (store.settings.focusMin || 25) * 60;
+  }
+
+  function renderMiniPomoPill() {
+    var shouldShow = timer.running || (activeView !== 'workspace' && activeView !== 'cover');
+    dom.miniPomoPill.classList.toggle('hidden', !shouldShow);
+    dom.miniPomoTime.textContent = formatMMSS(timer.remainingSec);
+    dom.miniPomoState.textContent = timer.running ? (timer.mode === 'focus' ? '专注中' : '休息中') : '待机';
+  }
+
+  function renderTimer() {
+    document.body.dataset.timerMode = timer.mode;
+    document.body.dataset.timerState = timer.running ? 'running' : 'idle';
+
+    var timeText = formatMMSS(timer.remainingSec);
+    dom.timerDisplay.textContent = timeText;
+    dom.hudTimerDisplay.textContent = timeText;
+    dom.coverTimerDisplay.textContent = timeText;
+
+    var statusText = timer.running
+      ? (timer.mode === 'focus' ? 'ENGAGED' : 'RECOVERING')
+      : (timer.remainingSec < timer.totalSec ? 'PAUSED' : 'STANDBY');
+
+    dom.timerStatusBadge.textContent = statusText;
+    dom.hudStatusBadge.textContent = (timer.mode === 'focus' ? 'FOCUS' : 'BREAK') + ' // ' + statusText;
+    dom.coverTimerState.textContent = timer.running ? (timer.mode === 'focus' ? '专注进行中' : '休息恢复中') : '专注待机';
+
+    var cycleStr = 'CYCLE #' + Storage.pad2(timer.cycleCount) + ' · ' + Math.round(timer.totalSec / 60) + 'M';
+    dom.timerCycleInfo.textContent = cycleStr;
+    dom.hudCycleInfo.textContent = cycleStr;
+
+    var fraction = timer.totalSec > 0 ? Math.max(0, Math.min(1, timer.remainingSec / timer.totalSec)) : 1;
+    var offset = DIAL_CIRCUMFERENCE * (1 - fraction);
+    dom.mainDialProgress.style.strokeDashoffset = offset.toFixed(2);
+    dom.hudDialProgress.style.strokeDashoffset = offset.toFixed(2);
+    if (dom.coverDialProgress) {
+      dom.coverDialProgress.style.strokeDashoffset = (COVER_DIAL_CIRC * (1 - fraction)).toFixed(2);
+    }
+
+    var litTicks = Math.round(fraction * 60);
+    [dom.mainDialTicks, dom.hudDialTicks].forEach(function (group) {
+      for (var i = 0; i < group.children.length; i++) {
+        group.children[i].classList.toggle('active-tick', i < litTicks);
+      }
+    });
+
+    document.querySelectorAll('.mode-pill').forEach(function (btn) {
+      var act = btn.dataset.mode === timer.mode;
+      btn.classList.toggle('active', act);
+      btn.setAttribute('aria-selected', String(act));
+    });
+
+    if (timer.running) {
+      dom.timerToggleText.textContent = '暂停计时';
+      dom.btnHudToggle.textContent = '暂停计时';
+      dom.btnCoverTimerToggle.textContent = '暂停计时';
+      dom.timerToggleIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>';
+      document.title = timeText + ' · ' + (timer.mode === 'focus' ? '专注中' : '休息中') + ' | AETHER';
+    } else {
+      var lbl = timer.remainingSec < timer.totalSec ? '继续计时' : (timer.mode === 'focus' ? '启动专注' : '开始休息');
+      dom.timerToggleText.textContent = lbl;
+      dom.btnHudToggle.textContent = lbl;
+      dom.btnCoverTimerToggle.textContent = lbl;
+      dom.timerToggleIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
+      document.title = DEFAULT_TITLE;
+    }
+
+    renderMiniPomoPill();
+  }
+
+  function startTimer() {
+    if (timer.running) return;
+    if (timer.remainingSec <= 0) timer.remainingSec = timer.totalSec;
+    if (!timer.startedAtDate) timer.startedAtDate = new Date();
+    timer.running = true;
+    timer.endAt = Date.now() + timer.remainingSec * 1000;
+    timer.intervalId = setInterval(function () {
+      var left = Math.ceil((timer.endAt - Date.now()) / 1000);
+      if (left <= 0) { timer.remainingSec = 0; completePhase(false); }
+      else { timer.remainingSec = left; renderTimer(); }
+    }, 250);
+    renderTimer();
+  }
+
+  function pauseTimer() {
+    if (!timer.running) return;
+    timer.running = false;
+    if (timer.intervalId) { clearInterval(timer.intervalId); timer.intervalId = null; }
+    timer.remainingSec = Math.max(0, Math.ceil((timer.endAt - Date.now()) / 1000));
+    timer.endAt = null;
+    renderTimer();
+  }
+
+  function toggleTimer() { if (timer.running) pauseTimer(); else startTimer(); }
+
+  function resetTimer() {
+    pauseTimer();
+    timer.totalSec = getModeDurationSec(timer.mode);
+    timer.remainingSec = timer.totalSec;
+    timer.startedAtDate = null;
+    renderTimer();
+  }
+
+  function setTimerMode(mode, autoStart) {
+    pauseTimer();
+    timer.mode = mode;
+    timer.totalSec = getModeDurationSec(mode);
+    timer.remainingSec = timer.totalSec;
+    timer.startedAtDate = null;
+    renderTimer();
+    if (autoStart) startTimer();
+  }
+
+  function completePhase(skipped) {
+    var wasFocus = timer.mode === 'focus';
+    var elapsedSec = timer.totalSec - timer.remainingSec;
+    pauseTimer();
+
+    if (wasFocus && (!skipped || elapsedSec >= 60)) {
+      var now = new Date();
+      var durationMin = skipped ? Math.max(1, Math.round(elapsedSec / 60)) : Math.max(1, Math.round(timer.totalSec / 60));
+      var startObj = timer.startedAtDate || new Date(now.getTime() - durationMin * 60000);
+      var targetDay = Storage.ensureDay(store, Storage.todayKey());
+      var lockedTask = targetDay.tasks.find(function (t) { return t.id === targetDay.lockedTaskId; });
+      if (lockedTask) lockedTask.donePomos = (lockedTask.donePomos || 0) + 1;
+
+      targetDay.sessions.push({
+        id: Storage.uid('ses'),
+        startTime: formatHHMM(startObj),
+        endTime: formatHHMM(now),
+        durationMin: durationMin,
+        taskTitle: lockedTask ? lockedTask.title : '自由专注时段'
+      });
+      persist();
+      showToast('完成 1 个专注番茄（' + durationMin + 'm），已写入时间轴', 'success');
+      if (store.settings.soundChime) AudioEngine.playChime('focusDone');
+
+      var nextMode = timer.cycleCount % 4 === 0 ? 'longBreak' : 'shortBreak';
+      timer.cycleCount += 1;
+      setTimerMode(nextMode, store.settings.autoStartBreak);
+      renderAll();
+    } else if (!wasFocus) {
+      if (!skipped && store.settings.soundChime) AudioEngine.playChime('breakDone');
+      showToast('休息结束，准备开始下一轮专注', 'success');
+      setTimerMode('focus', false);
+    } else {
+      var next = timer.cycleCount % 4 === 0 ? 'longBreak' : 'shortBreak';
+      setTimerMode(next, false);
+      showToast('已切换至休息阶段');
+    }
+  }
+
+  /* ========================================================================
+     VIEW 0: Grand Bento Cover Renderer
+     ======================================================================== */
+
+  function renderCoverView() {
+    var now = new Date();
+    var h = now.getHours();
+    var greet = h < 6 ? '夜深了' : (h < 12 ? '上午好' : (h < 14 ? '中午好' : (h < 19 ? '下午好' : '晚上好')));
+    var alm = Almanac.computeAlmanac(selectedDate);
+    var curScIdx = Almanac.getShichenIndexForHour(h);
+    var curSc = alm.shichen[curScIdx];
+    var stats = Markdown.computeStats(currentDay());
+
+    dom.coverGreeting.textContent = greet + ' · 个人效率与世界简报总览';
+    dom.coverSub.textContent = alm.solar.year + '年' + alm.solar.month + '月' + alm.solar.day + '日 ' +
+      Storage.getWeekdayZh(selectedDate) + ' · ' + alm.ganzhi.year + ' ' + alm.lunar.fullStr + ' · 点击任意卡片进入对应二级界面';
+    dom.coverShichenText.textContent = '当前 ' + curSc.name + '(' + curSc.range + ') · ' + curSc.ganzhi + ' ' + curSc.god + '【' + curSc.luckLabel + '】';
+
+    dom.coverKpiMins.textContent = stats.focusMinutes + 'm';
+    dom.coverKpiPomos.textContent = String(stats.pomodoros);
+    dom.coverKpiTasks.textContent = stats.doneTasks + '/' + stats.totalTasks;
+
+    // Bento 1: Top 4 Todos Preview
+    var tasks = currentDay().tasks || [];
+    dom.coverTodoList.innerHTML = '';
+    if (!tasks.length) {
+      dom.coverTodoList.innerHTML = '<li class="cover-todo-row"><span class="md-muted">暂无待办任务，点击进入工作台快速录入</span></li>';
+    } else {
+      tasks.slice(0, 4).forEach(function (t) {
+        var li = document.createElement('li');
+        li.className = 'cover-todo-row' + (t.done ? ' done' : '');
+        li.innerHTML =
+          '<span class="todo-prio-tag ' + (t.priority || 'P1') + '">' + Markdown.escapeHtml(t.priority || 'P1') + '</span>' +
+          '<span class="cover-todo-title">' + Markdown.escapeHtml(t.title) + '</span>' +
+          '<span class="mono" style="font-size:11px;color:var(--text-muted)">' + (t.donePomos || 0) + '/' + (t.est || 1) + '🍅</span>';
+        dom.coverTodoList.appendChild(li);
+      });
+    }
+
+    // Bento 2: Live Mini 3D Globe + Top 3 Global Events (clicking event jumps straight to 2D map!)
+    var events = store.worldEvents || [];
+    if (coverMiniGlobe) coverMiniGlobe.setEvents(events);
+    dom.coverEventList.innerHTML = '';
+    events.slice(0, 3).forEach(function (ev) {
+      var li = document.createElement('li');
+      li.className = 'cover-ev-row';
+      li.innerHTML =
+        '<span class="cover-ev-dot" style="background:' + World.getCategoryColor(ev.category) + '"></span>' +
+        '<div class="cover-ev-text">' +
+          '<div class="cover-ev-loc">' + Markdown.escapeHtml(ev.location) + '</div>' +
+          '<div class="cover-ev-title">' + Markdown.escapeHtml(ev.title) + '</div>' +
+        '</div>';
+      li.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openEventIn2DMap(ev);
+      });
+      dom.coverEventList.appendChild(li);
+    });
+
+    // Bento 3: Top 4 Multi-Color News (prefer 4 distinct Google channels for rich color balance)
+    var newsList = store.news || [];
+    var coverNews = [];
+    var seenCh = {};
+    newsList.forEach(function (n) {
+      if (coverNews.length < 4 && !seenCh[n.channel]) {
+        seenCh[n.channel] = true;
+        coverNews.push(n);
+      }
+    });
+    if (coverNews.length < 4) {
+      newsList.forEach(function (n) {
+        if (coverNews.length < 4 && coverNews.indexOf(n) === -1) coverNews.push(n);
+      });
+    }
+    dom.coverNewsList.innerHTML = '';
+    coverNews.forEach(function (n) {
+      var chInfo = News.CHANNELS[n.channel] || News.CHANNELS.tech;
+      var card = document.createElement('div');
+      card.className = 'cover-nw-item';
+      card.dataset.ch = n.channel || 'tech';
+      card.innerHTML =
+        '<div class="cover-nw-meta"><span>' + Markdown.escapeHtml(chInfo.label) + '</span><span class="mono">' + Markdown.escapeHtml(n.time || '') + '</span></div>' +
+        '<div class="cover-nw-title">' + Markdown.escapeHtml(n.title) + '</div>';
+      dom.coverNewsList.appendChild(card);
+    });
+
+    // Bento 4: Old Almanac + Current Hour Yi-Ji + Top 2 On-This-Day
+    dom.coverAlmLunar.textContent = alm.lunar.fullStr;
+    dom.coverAlmGz.textContent = alm.ganzhi.year + '(' + alm.lunar.zodiac + ') · ' + alm.ganzhi.day + ' · ' + alm.jianchu;
+    dom.coverAlmGod.textContent = alm.dutyGod.dayType + ' · ' + alm.dutyGod.name;
+    dom.coverAlmYi.textContent = alm.yi.slice(0, 5).join(' · ');
+    dom.coverAlmJi.textContent = alm.ji.slice(0, 4).join(' · ');
+
+    dom.coverHourTitle.textContent = '当前 ' + curSc.name + ' (' + curSc.range + ') · ' + curSc.ganzhi;
+    dom.coverHourLuck.textContent = curSc.god + ' · ' + curSc.luckLabel;
+    dom.coverHourLuck.classList.toggle('bad', !curSc.auspicious);
+    dom.coverHourDetail.textContent = '宜：' + curSc.yi.slice(0, 3).join('、') + ' ｜ 忌：' + curSc.ji.slice(0, 2).join('、');
+
+    dom.coverHistMmdd.textContent = selectedDate.slice(5, 10);
+    dom.coverHistList.innerHTML = '';
+    (historyItems || []).slice(0, 3).forEach(function (item) {
+      var li = document.createElement('li');
+      li.className = 'cover-hist-row';
+      li.innerHTML =
+        '<div class="cover-hist-year mono">' + Markdown.escapeHtml(String(item.year)) + ' 年</div>' +
+        '<div class="cover-hist-title">' + Markdown.escapeHtml(item.title) + '</div>';
+      dom.coverHistList.appendChild(li);
+    });
+  }
+
+  /* ========================================================================
+     VIEW 1: Workspace Renderers
+     ======================================================================== */
+
+  function renderBriefStrip() {
+    var alm = Almanac.computeAlmanac(selectedDate);
+    dom.briefAlmanacText.textContent = alm.lunar.fullStr + ' · ' + alm.dutyGod.name + ' · 宜 ' + alm.yi.slice(0, 2).join(' ');
+    var evCount = (store.worldEvents || []).length;
+    var firstEv = store.worldEvents && store.worldEvents[0];
+    dom.briefWorldText.textContent = evCount + ' 项全球热点' + (firstEv ? ' · ' + firstEv.location : '');
+    var firstNews = store.news && store.news[0];
+    dom.briefNewsText.textContent = firstNews ? firstNews.title : '查看今日五大频道资讯';
+    var firstHist = historyItems && historyItems[0];
+    dom.briefHistoryText.textContent = firstHist ? (firstHist.year + '年 ' + firstHist.title) : '翻看历史上的今天';
+  }
+
+  function renderLockedTarget() {
+    var day = currentDay();
+    var locked = day.tasks.find(function (t) { return t.id === day.lockedTaskId; });
+    if (!locked) {
+      dom.lockedTargetBox.classList.remove('has-target');
+      dom.btnUnlockTask.classList.add('hidden');
+      dom.lockedTargetTitle.textContent = '未锁定任务 — 点击下方待办的瞄准图标';
+      dom.lockedTargetPips.innerHTML = '';
+      dom.hudTargetTitle.textContent = '自由专注时段';
+      dom.hudTargetPips.innerHTML = '';
+      return;
+    }
+    dom.lockedTargetBox.classList.add('has-target');
+    dom.btnUnlockTask.classList.remove('hidden');
+    dom.lockedTargetTitle.textContent = '[' + locked.priority + '] ' + locked.title;
+    dom.hudTargetTitle.textContent = locked.title;
+
+    var est = Math.max(1, locked.est || 1), done = locked.donePomos || 0, html = '';
+    for (var i = 0; i < Math.min(Math.max(est, done), 12); i++) {
+      html += '<span class="pomo-pip' + (i < done ? (i >= est ? ' over' : ' filled') : '') + '"></span>';
+    }
+    html += '<span class="pip-counter mono">' + done + '/' + est + ' 🍅</span>';
+    dom.lockedTargetPips.innerHTML = html;
+    dom.hudTargetPips.innerHTML = html;
+  }
+
+  function renderRollover() {
+    if (selectedDate !== Storage.todayKey()) { dom.rolloverBanner.classList.add('hidden'); return; }
+    var pending = Storage.getYesterdayUnfinished(store, selectedDate);
+    if (pending.length > 0) {
+      dom.rolloverMsg.textContent = '昨日有 ' + pending.length + ' 项未完成任务，是否结转到今日继续推进？';
+      dom.rolloverBanner.classList.remove('hidden');
+    } else dom.rolloverBanner.classList.add('hidden');
+  }
+
+  function renderTodos() {
+    var day = currentDay();
+    var tasks = day.tasks || [];
+    dom.todoCountBadge.textContent = String(tasks.length);
+    var filtered = tasks.filter(function (t) {
+      if (todoFilter === 'active') return !t.done;
+      if (todoFilter === 'done') return t.done;
+      return true;
+    });
+    dom.todoList.innerHTML = '';
+    if (!filtered.length) {
+      var empty = document.createElement('li');
+      empty.className = 'todo-empty';
+      empty.innerHTML = '<span class="mono">NO TASKS</span>' + (tasks.length === 0 ? '在上方输入框录入今日待办，按 Enter 快速添加' : '当前筛选条件下暂无任务');
+      dom.todoList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach(function (task) {
+      var isLocked = day.lockedTaskId === task.id;
+      var li = document.createElement('li');
+      li.className = 'todo-item' + (task.done ? ' done' : '') + (isLocked ? ' locked' : '');
+      li.dataset.prio = task.priority || 'P1';
+      li.draggable = true;
+
+      li.addEventListener('dragstart', function (e) { dragTaskId = task.id; li.classList.add('dragging'); e.dataTransfer.setData('text/plain', task.id); });
+      li.addEventListener('dragend', function () {
+        dragTaskId = null; li.classList.remove('dragging');
+        dom.todoList.querySelectorAll('.drag-over').forEach(function (el) { el.classList.remove('drag-over'); });
+      });
+      li.addEventListener('dragover', function (e) { e.preventDefault(); if (dragTaskId && dragTaskId !== task.id) li.classList.add('drag-over'); });
+      li.addEventListener('dragleave', function () { li.classList.remove('drag-over'); });
+      li.addEventListener('drop', function (e) {
+        e.preventDefault(); li.classList.remove('drag-over');
+        if (!dragTaskId || dragTaskId === task.id) return;
+        var list = day.tasks;
+        var from = list.findIndex(function (x) { return x.id === dragTaskId; });
+        var to = list.findIndex(function (x) { return x.id === task.id; });
+        if (from >= 0 && to >= 0) { list.splice(to, 0, list.splice(from, 1)[0]); persist(); renderTodos(); renderMarkdown(); }
+      });
+
+      var checkBtn = document.createElement('button');
+      checkBtn.type = 'button'; checkBtn.className = 'todo-check';
+      checkBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+      checkBtn.addEventListener('click', function () { task.done = !task.done; persist(); renderAll(); });
+
+      var prioTag = document.createElement('span');
+      prioTag.className = 'todo-prio-tag ' + (task.priority || 'P1');
+      prioTag.textContent = task.priority || 'P1'; prioTag.style.cursor = 'pointer';
+      prioTag.addEventListener('click', function () {
+        var order = ['P0', 'P1', 'P2'];
+        task.priority = order[(order.indexOf(task.priority || 'P1') + 1) % 3];
+        persist(); renderAll();
+      });
+
+      var mainDiv = document.createElement('div'); mainDiv.className = 'todo-main';
+      var textDiv = document.createElement('div'); textDiv.className = 'todo-text';
+      textDiv.textContent = task.title; textDiv.title = '双击编辑';
+      textDiv.addEventListener('dblclick', function () {
+        var input = document.createElement('input');
+        input.type = 'text'; input.className = 'todo-edit-input'; input.value = task.title;
+        mainDiv.innerHTML = ''; mainDiv.appendChild(input); input.focus(); input.select();
+        var doneEdit = false;
+        function commit(save) {
+          if (doneEdit) return; doneEdit = true;
+          if (save && input.value.trim()) { task.title = input.value.trim(); persist(); }
+          renderAll();
+        }
+        input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') commit(true); else if (ev.key === 'Escape') commit(false); });
+        input.addEventListener('blur', function () { commit(true); });
+      });
+      mainDiv.appendChild(textDiv);
+
+      var pomoChip = document.createElement('span');
+      var doneP = task.donePomos || 0, estP = task.est || 1;
+      pomoChip.className = 'todo-pomo-chip' + (doneP >= estP ? ' complete' : '');
+      pomoChip.textContent = doneP + '/' + estP + ' 🍅';
+
+      var actions = document.createElement('div'); actions.className = 'todo-actions';
+      var lockBtn = document.createElement('button');
+      lockBtn.type = 'button'; lockBtn.className = 'todo-act-btn' + (isLocked ? ' active-lock' : '');
+      lockBtn.title = isLocked ? '解除锁定' : '锁定为番茄聚焦目标';
+      lockBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="22" y1="12" x2="18" y2="12"></line><line x1="6" y1="12" x2="2" y2="12"></line><line x1="12" y1="6" x2="12" y2="2"></line><line x1="12" y1="22" x2="12" y2="18"></line></svg>';
+      lockBtn.addEventListener('click', function () {
+        day.lockedTaskId = isLocked ? null : task.id;
+        persist(); renderLockedTarget(); renderTodos();
+        if (!isLocked) showToast('已锁定聚焦目标：' + task.title);
+      });
+
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button'; delBtn.className = 'todo-act-btn delete'; delBtn.title = '删除任务';
+      delBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>';
+      delBtn.addEventListener('click', function () {
+        day.tasks = day.tasks.filter(function (x) { return x.id !== task.id; });
+        if (day.lockedTaskId === task.id) day.lockedTaskId = null;
+        persist(); renderAll();
+      });
+
+      actions.appendChild(lockBtn); actions.appendChild(delBtn);
+      li.appendChild(checkBtn); li.appendChild(prioTag); li.appendChild(mainDiv); li.appendChild(pomoChip); li.appendChild(actions);
+      dom.todoList.appendChild(li);
+    });
+  }
+
+  function renderSignalMeter(container, value, onSelect) {
+    container.innerHTML = '';
+    for (var lvl = 1; lvl <= 5; lvl++) {
+      (function (score) {
+        var bar = document.createElement('button');
+        bar.type = 'button'; bar.className = 'sig-bar' + (score <= value ? ' filled' : '');
+        bar.dataset.lvl = String(score);
+        bar.addEventListener('click', function () { onSelect(score); });
+        container.appendChild(bar);
+      })(lvl);
+    }
+  }
+
+  function renderReflection() {
+    var ref = currentDay().reflection;
+    renderSignalMeter(dom.meterEnergy, ref.energy || 4, function (v) { ref.energy = v; persist(); renderReflection(); renderMarkdown(); });
+    renderSignalMeter(dom.meterFocus, ref.focusScore || 4, function (v) { ref.focusScore = v; persist(); renderReflection(); renderMarkdown(); });
+    dom.valEnergy.textContent = (ref.energy || 4) + '/5';
+    dom.valFocus.textContent = (ref.focusScore || 4) + '/5';
+    if (document.activeElement !== dom.refHighlight) dom.refHighlight.value = ref.highlight || '';
+    if (document.activeElement !== dom.refFriction) dom.refFriction.value = ref.friction || '';
+    if (document.activeElement !== dom.refTomorrow) dom.refTomorrow.value = ref.tomorrow || '';
+    if (document.activeElement !== dom.refNotes) dom.refNotes.value = ref.notes || '';
+  }
+
+  function renderTrendChart() {
+    var keys = Storage.getLastNDaysKeys(Storage.todayKey(), 7);
+    var total7d = 0, maxMins = 25;
+    var entries = keys.map(function (k) {
+      var d = store.days && store.days[k];
+      var mins = d && Array.isArray(d.sessions) ? d.sessions.reduce(function (s, x) { return s + (Number(x.durationMin) || 0); }, 0) : 0;
+      total7d += mins; if (mins > maxMins) maxMins = mins;
+      return { key: k, mins: mins };
+    });
+    dom.trendSummary.textContent = '近 7 天累计 ' + total7d + 'm · 点击柱条切换日期';
+    dom.trendChart.innerHTML = '';
+    entries.forEach(function (entry) {
+      var col = document.createElement('button');
+      col.type = 'button';
+      col.className = 'trend-col' + (entry.key === selectedDate ? ' selected' : '') + (entry.mins > 0 ? ' has-data' : '');
+      col.title = entry.key + ' · 专注 ' + entry.mins + ' 分钟';
+      var pct = entry.mins > 0 ? Math.max(18, Math.round((entry.mins / maxMins) * 100)) : 12;
+      col.innerHTML = '<div class="trend-bar-wrap"><div class="trend-bar" style="height:' + pct + '%"></div></div><span class="trend-day">' + entry.key.slice(8) + '</span>';
+      col.addEventListener('click', function () { selectDate(entry.key); });
+      dom.trendChart.appendChild(col);
+    });
+  }
+
+  function buildMarkdownOpts() {
+    return {
+      includeYaml: Boolean(store.settings.includeYaml),
+      includeBriefing: Boolean(store.settings.includeBriefing),
+      almanac: Almanac.computeAlmanac(selectedDate),
+      bookmarkedNews: (store.news || []).filter(function (n) { return n.bookmarked; }),
+      bookmarkedEvents: (store.worldEvents || []).filter(function (e) { return e.bookmarked; })
+    };
+  }
+
+  function renderMarkdown() {
+    var opts = buildMarkdownOpts();
+    dom.toggleYaml.checked = opts.includeYaml;
+    dom.toggleBriefing.checked = opts.includeBriefing;
+    dom.mdRaw.textContent = Markdown.generate(selectedDate, currentDay(), opts);
+    dom.mdPreview.innerHTML = Markdown.renderPreviewHTML(selectedDate, currentDay(), opts);
+    var isRaw = mdViewMode === 'raw';
+    dom.mdRaw.classList.toggle('hidden', !isRaw);
+    dom.mdPreview.classList.toggle('hidden', isRaw);
+    document.querySelectorAll('.view-tab').forEach(function (b) { b.classList.toggle('active', b.dataset.mdView === mdViewMode); });
+  }
+
+  function appendToTodayNotes(line) {
+    var todayDay = Storage.ensureDay(store, Storage.todayKey());
+    var cur = (todayDay.reflection.notes || '').trim();
+    todayDay.reflection.notes = cur ? (cur + '\n' + line) : line;
+    persist();
+    if (selectedDate === Storage.todayKey()) { renderReflection(); renderMarkdown(); }
+  }
+
+  function addTaskToToday(title, priority) {
+    var todayDay = Storage.ensureDay(store, Storage.todayKey());
+    todayDay.tasks.unshift({ id: Storage.uid('t'), title: title, priority: priority || 'P1', est: 1, donePomos: 0, done: false, createdAt: Storage.todayKey() });
+    persist(); renderHeader();
+    if (selectedDate === Storage.todayKey()) { renderTodos(); renderMarkdown(); }
+    if (activeView === 'cover') renderCoverView();
+  }
+
+  /* ========================================================================
+     VIEW 2: Dual-Layer 3D Globe <-> 2D Flat Map World Events
+     ======================================================================== */
+
+  function syncRegionPills(regionKey) {
+    document.querySelectorAll('.region-pill').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.region === regionKey);
+    });
+  }
+
+  function initWorldStage() {
+    if (!store.worldEvents || !store.worldEvents.length) store.worldEvents = World.createDefaultEvents();
+    selectedEventId = store.worldEvents[0] ? store.worldEvents[0].id : null;
+
+    dom.evInPreset.innerHTML = World.CITY_PRESETS.map(function (c, i) {
+      return '<option value="' + i + '">' + c.name + ' (' + c.lat + ', ' + c.lng + ')</option>';
+    }).join('');
+
+    coverMiniGlobe = World.createMiniGlobe(dom.coverGlobeCanvas, function (ev) {
+      openEventIn2DMap(ev);
+    });
+    coverMiniGlobe.setEvents(store.worldEvents);
+
+    worldViewport = World.createViewport({
+      globeCanvas: dom.worldGlobeCanvas,
+      mapCanvas: dom.worldMapCanvas,
+      tooltipEl: dom.worldTooltip,
+      onSelectEvent: function (ev) {
+        selectedEventId = ev.id;
+        renderWorldSidebar();
+      },
+      onLayerChange: function (layer) {
+        document.querySelectorAll('.layer-btn').forEach(function (btn) {
+          var act = btn.dataset.layer === layer;
+          btn.classList.toggle('active', act);
+          btn.setAttribute('aria-selected', String(act));
+        });
+        dom.wrapAutoRotate.classList.toggle('hidden', layer !== 'globe');
+        dom.worldStageHint.textContent = layer === 'globe'
+          ? '拖拽旋转地球 · 点击任意事件信标直接跳转 2D 平面地图'
+          : '已进入 2D 平面精准地图 · 点击坐标或上方区域切换视野';
+      },
+      onRegionChange: function (reg) {
+        syncRegionPills(reg);
+      }
+    });
+  }
+
+  function renderWorldSidebar() {
+    var allEvents = store.worldEvents || [];
+    dom.worldCountBadge.textContent = String(allEvents.length);
+    var filtered = allEvents.filter(function (e) { return eventCatFilter === 'all' || e.category === eventCatFilter; });
+    if (worldViewport) worldViewport.setEvents(filtered);
+
+    var selected = allEvents.find(function (e) { return e.id === selectedEventId; }) || filtered[0] || allEvents[0];
+    if (selected) selectedEventId = selected.id;
+
+    if (!selected) {
+      dom.eventSpotlight.innerHTML = '<p class="md-muted">暂无全球事件，点击右上角「+ 录入事件」添加。</p>';
+    } else {
+      var catInfo = World.EVENT_CATEGORIES[selected.category] || World.EVENT_CATEGORIES.tech;
+      var latStr = selected.lat >= 0 ? selected.lat.toFixed(2) + '°N' : Math.abs(selected.lat).toFixed(2) + '°S';
+      var lngStr = selected.lng >= 0 ? selected.lng.toFixed(2) + '°E' : Math.abs(selected.lng).toFixed(2) + '°W';
+      var curLayer = worldViewport ? worldViewport.getLayer() : 'globe';
+
+      dom.eventSpotlight.innerHTML =
+        '<div class="spot-top"><div class="spot-meta">' +
+          '<span class="panel-badge" style="background:' + World.getCategoryColor(selected.category) + ';color:#fff">' + Markdown.escapeHtml(catInfo.label) + '</span>' +
+          '<span class="spot-coord mono">' + Markdown.escapeHtml(selected.location) + ' · ' + latStr + ', ' + lngStr + '</span>' +
+          '<span class="spot-impact">影响：' + Markdown.escapeHtml(selected.impact || '中') + '</span>' +
+        '</div></div>' +
+        '<div class="spot-title">' + Markdown.escapeHtml(selected.title) + '</div>' +
+        '<div class="spot-desc">' + Markdown.escapeHtml(selected.summary) + '</div>' +
+        '<div class="spot-actions">' +
+          '<button type="button" class="btn-primary btn-xs" id="btn-spot-switch-layer">' + (curLayer === 'globe' ? '🗺️ 跳转 2D 平面地图定位' : '🌐 返回 3D 地球总览') + '</button>' +
+          '<button type="button" class="btn-secondary btn-xs" id="btn-spot-star">' + (selected.bookmarked ? '★ 已纳入简报' : '☆ 纳入简报') + '</button>' +
+          '<button type="button" class="btn-secondary btn-xs" id="btn-spot-note">✎ 摘录复盘</button>' +
+          '<button type="button" class="btn-ghost btn-xs" id="btn-spot-del">删除</button>' +
+        '</div>';
+
+      $('btn-spot-switch-layer').addEventListener('click', function () {
+        if (!worldViewport) return;
+        if (worldViewport.getLayer() === 'globe') {
+          worldViewport.jumpTo2DForEvent(selected);
+        } else {
+          worldViewport.setLayer('globe');
+          worldViewport.selectEvent(selected.id, false);
+        }
+        renderWorldSidebar();
+      });
+      $('btn-spot-star').addEventListener('click', function () {
+        selected.bookmarked = !selected.bookmarked; persist(); renderWorldSidebar(); renderMarkdown();
+        showToast(selected.bookmarked ? '已纳入每日 Markdown 简报附注' : '已取消简报标记', 'success');
+      });
+      $('btn-spot-note').addEventListener('click', function () {
+        appendToTodayNotes('- [全球事件 · ' + selected.location + '] ' + selected.title + '：' + selected.summary);
+        showToast('已摘录到今日复盘备注', 'success');
+      });
+      $('btn-spot-del').addEventListener('click', function () {
+        store.worldEvents = store.worldEvents.filter(function (x) { return x.id !== selected.id; });
+        selectedEventId = store.worldEvents[0] ? store.worldEvents[0].id : null;
+        persist(); renderWorldView(); renderBriefStrip(); renderMarkdown();
+      });
+    }
+
+    dom.worldEventList.innerHTML = '';
+    filtered.forEach(function (ev, idx) {
+      var li = document.createElement('li');
+      li.className = 'event-row' + (ev.id === selectedEventId ? ' selected' : '');
+      var color = World.getCategoryColor(ev.category);
+      var latS = ev.lat >= 0 ? ev.lat.toFixed(1) + '°N' : Math.abs(ev.lat).toFixed(1) + '°S';
+      var lngS = ev.lng >= 0 ? ev.lng.toFixed(1) + '°E' : Math.abs(ev.lng).toFixed(1) + '°W';
+      li.innerHTML =
+        '<span class="event-num" style="background:' + color + '">' + (idx + 1) + '</span>' +
+        '<div class="event-row-body">' +
+          '<div class="event-row-head"><span class="event-loc">' + Markdown.escapeHtml(ev.location) + (ev.bookmarked ? ' ★' : '') + '</span><span class="event-time mono">' + Markdown.escapeHtml(ev.time || '') + '</span></div>' +
+          '<div class="event-row-title">' + Markdown.escapeHtml(ev.title) + '</div>' +
+          '<div class="event-row-coord mono">' + latS + ' · ' + lngS + ' · 点击进入 2D 定位</div>' +
+        '</div>';
+      li.addEventListener('click', function () {
+        selectedEventId = ev.id;
+        // Clicking any event in the list jumps directly into Layer 2 2D Flat Map centered on its region!
+        if (worldViewport) worldViewport.jumpTo2DForEvent(ev);
+        renderWorldSidebar();
+      });
+      dom.worldEventList.appendChild(li);
+    });
+  }
+
+  function renderWorldView() {
+    renderWorldSidebar();
+    if (worldViewport && selectedEventId) worldViewport.selectEvent(selectedEventId, false);
+  }
+
+  /* ========================================================================
+     VIEW 3: Daily News
+     ======================================================================== */
+
+  function renderNewsView() {
+    var list = store.news || [];
+    var kw = newsSearch.trim().toLowerCase();
+    var filtered = list.filter(function (item) {
+      if (newsChannel === 'bookmarked' && !item.bookmarked) return false;
+      if (newsChannel !== 'all' && newsChannel !== 'bookmarked' && item.channel !== newsChannel) return false;
+      if (kw && (item.title + ' ' + item.summary + ' ' + item.source).toLowerCase().indexOf(kw) === -1) return false;
+      return true;
+    });
+
+    dom.newsStatusText.textContent = '共 ' + list.length + ' 条资讯，当前显示 ' + filtered.length + ' 条（支持一键加入今日待办或摘录进复盘）';
+    dom.newsGrid.innerHTML = '';
+    if (!filtered.length) {
+      dom.newsGrid.innerHTML = '<div class="todo-empty" style="grid-column:1/-1"><span class="mono">NO NEWS</span>当前筛选或搜索条件下暂无资讯</div>';
+      return;
+    }
+
+    filtered.forEach(function (item) {
+      var chInfo = News.CHANNELS[item.channel] || News.CHANNELS.tech;
+      var card = document.createElement('article');
+      card.className = 'news-card'; card.dataset.ch = item.channel || 'tech';
+      card.innerHTML =
+        '<div class="news-card-head"><span class="news-ch-tag">' + Markdown.escapeHtml(chInfo.label) + '</span><span class="news-meta mono">' + Markdown.escapeHtml(item.source || '') + ' · ' + Markdown.escapeHtml(item.time || '') + '</span></div>' +
+        '<h3 class="news-title">' + Markdown.escapeHtml(item.title) + '</h3>' +
+        '<p class="news-summary">' + Markdown.escapeHtml(item.summary) + '</p>' +
+        '<div class="news-card-footer"><div class="news-act-group">' +
+          '<button type="button" class="news-act' + (item.bookmarked ? ' starred' : '') + '" data-act="star">' + (item.bookmarked ? '★ 已收藏' : '☆ 收藏') + '</button>' +
+          '<button type="button" class="news-act" data-act="todo">+ 加入待办</button>' +
+          '<button type="button" class="news-act" data-act="note">✎ 摘录复盘</button>' +
+        '</div>' + (item.url ? '<a class="news-act" href="' + Markdown.escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer">原文 ↗</a>' : '') + '</div>';
+
+      card.querySelector('[data-act="star"]').addEventListener('click', function () {
+        item.bookmarked = !item.bookmarked; persist(); renderNewsView(); renderMarkdown();
+        showToast(item.bookmarked ? '已收藏，同步纳入每日 Markdown 简报' : '已取消收藏');
+      });
+      card.querySelector('[data-act="todo"]').addEventListener('click', function () {
+        addTaskToToday('[资讯] ' + item.title, 'P1'); showToast('已加入今日待办清单', 'success');
+      });
+      card.querySelector('[data-act="note"]').addEventListener('click', function () {
+        appendToTodayNotes('- [资讯摘录 · ' + chInfo.label + '] ' + item.title + '：' + item.summary);
+        showToast('已摘录到今日复盘备注', 'success');
+      });
+      dom.newsGrid.appendChild(card);
+    });
+  }
+
+  /* ========================================================================
+     VIEW 4: Authentic Old Almanac + Hourly/12-Shichen Yi-Ji + On This Day
+     ======================================================================== */
+
+  function renderHourlyGrid(alm) {
+    var nowHour = new Date().getHours();
+    var isToday = selectedDate === Storage.todayKey();
+    var curShichenIdx = Almanac.getShichenIndexForHour(nowHour);
+
+    document.querySelectorAll('.hourly-tab').forEach(function (b) {
+      var act = b.dataset.hmode === hourlyViewMode;
+      b.classList.toggle('active', act);
+      b.setAttribute('aria-selected', String(act));
+    });
+
+    dom.hourlyGrid.innerHTML = '';
+    var list = hourlyViewMode === '24h' ? alm.hourly24 : alm.shichen;
+    var activeCardEl = null;
+
+    list.forEach(function (item) {
+      var isNow = isToday && (hourlyViewMode === '24h' ? item.hour === nowHour : item.idx === curShichenIdx);
+      var card = document.createElement('div');
+      card.className = 'hour-card' + (item.auspicious ? '' : ' inauspicious') + (isNow ? ' current-hour' : '');
+      var timeStr = hourlyViewMode === '24h' ? item.timeLabel : (item.name + ' ' + item.range);
+      var subStr = hourlyViewMode === '24h'
+        ? (item.shichenName + '·' + item.period + ' · ' + item.ganzhi + ' · ' + item.god + ' · ' + item.clash)
+        : (item.period + ' · ' + item.ganzhi + ' · ' + item.god + ' · ' + item.clash);
+
+      card.innerHTML =
+        '<div class="hour-card-head">' +
+          '<span class="hour-time-lbl mono">' + Markdown.escapeHtml(timeStr) + (isNow ? '<span class="hour-now-tag">当前</span>' : '') + '</span>' +
+          '<span class="hour-luck' + (item.auspicious ? '' : ' bad') + '">' + Markdown.escapeHtml(item.god + '·' + item.luckLabel) + '</span>' +
+        '</div>' +
+        '<div class="hour-sub">' + Markdown.escapeHtml(subStr) + '</div>' +
+        '<div class="hour-line"><strong class="hl-yi">宜</strong>' + Markdown.escapeHtml(item.yi.slice(0, 4).join('、')) + '</div>' +
+        '<div class="hour-line"><strong class="hl-ji">忌</strong>' + Markdown.escapeHtml(item.ji.slice(0, 3).join('、')) + '</div>';
+
+      dom.hourlyGrid.appendChild(card);
+      if (isNow) activeCardEl = card;
+    });
+
+    if (activeCardEl && activeView === 'almanac') {
+      setTimeout(function () {
+        if (activeCardEl.scrollIntoView) activeCardEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 60);
+    }
+  }
+
+  function renderAlmanacView() {
+    var alm = Almanac.computeAlmanac(selectedDate);
+    dom.almYm.textContent = alm.solar.year + '年' + alm.solar.month + '月';
+    dom.almDay.textContent = Storage.pad2(alm.solar.day);
+    dom.almWeek.textContent = Storage.getWeekdayZh(selectedDate) + ' · ' + alm.solar.constellation;
+    dom.almLunarMain.textContent = alm.lunar.fullStr;
+    dom.almDutyGod.textContent = alm.dutyGod.dayType + ' · ' + alm.dutyGod.name;
+    dom.almGanzhi.textContent = alm.ganzhi.year + '(' + alm.lunar.zodiac + ') · ' + alm.ganzhi.month + ' · ' + alm.ganzhi.day;
+
+    if (alm.solarTerm.todayTerm) dom.almTerm.textContent = '今日节气 · ' + alm.solarTerm.todayTerm;
+    else if (alm.solarTerm.nextTerm) dom.almTerm.textContent = '距「' + alm.solarTerm.nextTerm.name + '」还有 ' + alm.solarTerm.nextTerm.daysLeft + ' 天（' + alm.solarTerm.nextTerm.dateStr + '）';
+
+    dom.almYi.innerHTML = alm.yi.map(function (w) { return '<span class="yiji-tag">' + Markdown.escapeHtml(w) + '</span>'; }).join('');
+    dom.almJi.innerHTML = alm.ji.map(function (w) { return '<span class="yiji-tag">' + Markdown.escapeHtml(w) + '</span>'; }).join('');
+
+    dom.almJianchu.textContent = alm.jianchu;
+    dom.almNayin.textContent = alm.nayin;
+    dom.almMansion.textContent = alm.mansion;
+    dom.almClash.textContent = alm.clash;
+    dom.almDirs.textContent = '财神' + alm.directions.cai + ' · 喜神' + alm.directions.xi + ' · 福神' + alm.directions.fu;
+    dom.almTaishen.textContent = alm.taishen;
+    dom.almJishen.textContent = alm.jishen;
+    dom.almXiongshen.textContent = alm.xiongshen;
+    dom.almPengzu.textContent = alm.pengzu;
+    dom.almTip.textContent = alm.tip;
+
+    renderHourlyGrid(alm);
+    renderHistoryTimeline();
+  }
+
+  function renderHistoryTimeline() {
+    dom.historyMmddBadge.textContent = selectedDate.slice(5, 10);
+    dom.historySourceTag.textContent = historySource === 'live' ? '在线维基同步' : '本地精选库';
+    var catNames = { tech: '科技', history: '历史', culture: '人文' };
+    var filtered = (historyItems || []).filter(function (h) { return historyCatFilter === 'all' || h.category === historyCatFilter; });
+
+    dom.historyTimeline.innerHTML = '';
+    if (!filtered.length) {
+      dom.historyTimeline.innerHTML = '<div class="todo-empty"><span class="mono">NO RECORDS</span>该分类下暂无历史记录，可切换「全部」或点击「联网同步」</div>';
+      return;
+    }
+
+    filtered.forEach(function (h) {
+      var el = document.createElement('article');
+      el.className = 'hist-item'; el.dataset.cat = h.category || 'history';
+      el.innerHTML =
+        '<div class="hist-year-col"><span class="hist-year mono">' + Markdown.escapeHtml(String(h.year)) + '</span><span class="hist-cat-lbl">' + Markdown.escapeHtml(catNames[h.category] || '历史') + '</span></div>' +
+        '<div class="hist-body"><h3 class="hist-title">' + Markdown.escapeHtml(h.title) + '</h3><p class="hist-desc">' + Markdown.escapeHtml(h.desc) + '</p>' +
+        '<div class="hist-foot"><button type="button" class="news-act" data-h-note>✎ 摘录复盘</button>' +
+        (h.url ? '<a class="news-act" href="' + Markdown.escapeHtml(h.url) + '" target="_blank" rel="noopener noreferrer">维基词条 ↗</a>' : '') + '</div></div>';
+      el.querySelector('[data-h-note]').addEventListener('click', function () {
+        appendToTodayNotes('- [历史上今天 · ' + h.year + '年] ' + h.title);
+        showToast('已摘录历史事件到复盘备注', 'success');
+      });
+      dom.historyTimeline.appendChild(el);
+    });
+  }
+
+  function loadHistoryForDate(dateKey, tryLive) {
+    historyItems = Almanac.getOfflineHistory(dateKey);
+    historySource = 'offline';
+    renderBriefStrip();
+    if (activeView === 'cover') renderCoverView();
+    if (activeView === 'almanac') renderHistoryTimeline();
+
+    if (tryLive) {
+      Almanac.fetchLiveHistory(dateKey).then(function (res) {
+        if (dateKey !== selectedDate) return;
+        historyItems = res.items; historySource = res.source;
+        renderBriefStrip();
+        if (activeView === 'cover') renderCoverView();
+        if (activeView === 'almanac') renderHistoryTimeline();
+        showToast(res.source === 'live' ? '已同步中文维基「历史上的今天」' : '离线或接口不可达，使用本地精选库', res.source === 'live' ? 'success' : '');
+      });
+    }
+  }
+
+  /* ========================================================================
+     Header, Export & Master Render
+     ======================================================================== */
+
+  function renderHeader() {
+    var today = Storage.todayKey();
+    dom.dateLabel.textContent = selectedDate;
+    dom.weekdayLabel.textContent = Storage.getWeekdayEn(selectedDate);
+    dom.datePicker.value = selectedDate;
+    dom.btnJumpToday.classList.toggle('hidden', selectedDate === today);
+    dom.btnClearDemo.classList.toggle('hidden', !store.isDemo);
+
+    var stats = Markdown.computeStats(currentDay());
+    dom.kpiFocusMins.textContent = stats.focusMinutes + 'm';
+    dom.kpiPomodoros.textContent = String(stats.pomodoros);
+    dom.kpiCompletion.textContent = stats.doneTasks + '/' + stats.totalTasks + (stats.totalTasks ? ' · ' + stats.rate + '%' : '');
+  }
+
+  function selectDate(dateKey) {
+    if (!dateKey) return;
+    selectedDate = dateKey;
+    Storage.ensureDay(store, selectedDate);
+    loadHistoryForDate(selectedDate, false);
+    renderAll();
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderBriefStrip();
+    renderTimer();
+    renderLockedTarget();
+    renderRollover();
+    renderTodos();
+    renderReflection();
+    renderTrendChart();
+    renderMarkdown();
+    if (activeView === 'cover') renderCoverView();
+    if (activeView === 'world') renderWorldView();
+    if (activeView === 'news') renderNewsView();
+    if (activeView === 'almanac') renderAlmanacView();
+  }
+
+  function copyMarkdown() {
+    var text = Markdown.generate(selectedDate, currentDay(), buildMarkdownOpts());
+    function done() {
+      dom.copyMdText.textContent = '已复制 ✓';
+      showToast('已复制 Markdown 到剪贴板', 'success');
+      setTimeout(function () { dom.copyMdText.textContent = '复制'; }, 1800);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+    else fallback();
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { showToast('请切至源码手动复制', 'warn'); }
+      document.body.removeChild(ta);
+    }
+  }
+
+  function downloadFile(filename, content, mime) {
+    var blob = new Blob([content], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function setSoundscape(mode) {
+    AudioEngine.startAmbient(mode);
+    document.querySelectorAll('.sound-pill').forEach(function (b) { b.classList.toggle('active', b.dataset.sound === mode); });
+    dom.audioEq.classList.toggle('playing', mode !== 'off');
+  }
+
+  function startClock() {
+    function tick() {
+      var now = new Date();
+      dom.kpiClock.textContent = Storage.pad2(now.getHours()) + ':' + Storage.pad2(now.getMinutes()) + ':' + Storage.pad2(now.getSeconds());
+    }
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  /* ========================================================================
+     Event Binding
+     ======================================================================== */
+
+  function bindEvents() {
+    // Cover Navigation & Back-to-Cover
+    dom.brandHome.addEventListener('click', function () { switchView('cover'); });
+    dom.btnBackCover.addEventListener('click', function () { switchView('cover'); });
+
+    document.querySelectorAll('.nav-tab, .mob-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchView(btn.dataset.view);
+        if (window.innerWidth <= 860) window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    document.querySelectorAll('.brief-pill[data-goto]').forEach(function (btn) {
+      btn.addEventListener('click', function () { switchView(btn.dataset.goto); });
+    });
+
+    // Grand Cover Bento Cards -> Click enters secondary view
+    document.querySelectorAll('.cover-card[data-open-view]').forEach(function (card) {
+      card.addEventListener('click', function () {
+        switchView(card.dataset.openView);
+      });
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          switchView(card.dataset.openView);
+        }
+      });
+    });
+
+    // Inline Cover Pomodoro Toggle (don't navigate away when clicking the timer trigger)
+    dom.btnCoverTimerToggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleTimer();
+    });
+
+    dom.miniPomoPill.addEventListener('click', function () {
+      if (activeView !== 'workspace') switchView('workspace');
+      else toggleTimer();
+    });
+
+    dom.btnToggleTheme.addEventListener('click', function () {
+      var next = store.settings.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next); persist();
+      if (activeView === 'world') renderWorldView();
+      if (activeView === 'cover') renderCoverView();
+      showToast(next === 'dark' ? '已切换为谷歌暗夜多彩模式' : '已切换为谷歌亮彩白昼模式');
+    });
+
+    // Date Switcher
+    dom.btnPrevDay.addEventListener('click', function () { selectDate(Storage.offsetDateKey(selectedDate, -1)); });
+    dom.btnNextDay.addEventListener('click', function () { selectDate(Storage.offsetDateKey(selectedDate, 1)); });
+    dom.datePicker.addEventListener('change', function (e) { if (e.target.value) selectDate(e.target.value); });
+    dom.btnJumpToday.addEventListener('click', function () { selectDate(Storage.todayKey()); });
+
+    dom.btnClearDemo.addEventListener('click', function () {
+      store = Storage.createEmptyStore(store.settings, store.news, store.worldEvents);
+      persist(); selectedDate = Storage.todayKey(); resetTimer(); renderAll();
+      showToast('已清空示例待办与复盘，开始你的真实记录！', 'success');
+    });
+
+    // Pomodoro & Audio
+    document.querySelectorAll('.mode-pill').forEach(function (b) { b.addEventListener('click', function () { setTimerMode(b.dataset.mode, false); }); });
+    dom.btnTimerToggle.addEventListener('click', toggleTimer);
+    dom.btnTimerReset.addEventListener('click', resetTimer);
+    dom.btnTimerSkip.addEventListener('click', function () { completePhase(true); });
+    dom.btnUnlockTask.addEventListener('click', function () { currentDay().lockedTaskId = null; persist(); renderLockedTarget(); renderTodos(); });
+
+    document.querySelectorAll('.sound-pill').forEach(function (b) { b.addEventListener('click', function () { setSoundscape(b.dataset.sound); }); });
+    dom.audioVolume.value = store.settings.ambientVolume;
+    dom.audioVolVal.textContent = store.settings.ambientVolume + '%';
+    AudioEngine.setVolume(store.settings.ambientVolume);
+    dom.audioVolume.addEventListener('input', function (e) {
+      var v = Number(e.target.value); dom.audioVolVal.textContent = v + '%';
+      store.settings.ambientVolume = v; AudioEngine.setVolume(v); persist();
+    });
+
+    // Todos
+    document.querySelectorAll('.filter-tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        todoFilter = b.dataset.filter;
+        document.querySelectorAll('.filter-tab').forEach(function (x) { x.classList.toggle('active', x === b); });
+        renderTodos();
+      });
+    });
+    document.querySelectorAll('.prio-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        newTaskPriority = b.dataset.prio;
+        document.querySelectorAll('.prio-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+      });
+    });
+    dom.btnEstMinus.addEventListener('click', function () { newTaskEst = Math.max(1, newTaskEst - 1); dom.todoEstVal.textContent = String(newTaskEst); });
+    dom.btnEstPlus.addEventListener('click', function () { newTaskEst = Math.min(12, newTaskEst + 1); dom.todoEstVal.textContent = String(newTaskEst); });
+    dom.todoAddForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var title = dom.todoInput.value.trim(); if (!title) return;
+      var day = currentDay();
+      var t = { id: Storage.uid('t'), title: title, priority: newTaskPriority, est: newTaskEst, donePomos: 0, done: false, createdAt: selectedDate };
+      day.tasks.unshift(t); if (!day.lockedTaskId) day.lockedTaskId = t.id;
+      dom.todoInput.value = ''; persist(); renderAll();
+    });
+    dom.btnRolloverAccept.addEventListener('click', function () {
+      var pending = Storage.getYesterdayUnfinished(store, selectedDate);
+      var day = currentDay();
+      pending.forEach(function (old) {
+        day.tasks.push({ id: Storage.uid('t'), title: old.title, priority: old.priority || 'P1', est: old.est || 1, donePomos: 0, done: false, createdAt: selectedDate });
+      });
+      day.rolloverDismissed = true; persist(); renderAll();
+      showToast('已结转昨日 ' + pending.length + ' 项未完成任务', 'success');
+    });
+    dom.btnRolloverDismiss.addEventListener('click', function () { currentDay().rolloverDismissed = true; persist(); renderRollover(); });
+
+    // Reflection & Markdown
+    [[dom.refHighlight, 'highlight'], [dom.refFriction, 'friction'], [dom.refTomorrow, 'tomorrow'], [dom.refNotes, 'notes']].forEach(function (pair) {
+      pair[0].addEventListener('input', function () { currentDay().reflection[pair[1]] = pair[0].value; persist(); renderMarkdown(); });
+    });
+    dom.toggleYaml.addEventListener('change', function (e) { store.settings.includeYaml = e.target.checked; persist(); renderMarkdown(); });
+    dom.toggleBriefing.addEventListener('change', function (e) { store.settings.includeBriefing = e.target.checked; persist(); renderMarkdown(); });
+    document.querySelectorAll('.view-tab').forEach(function (b) { b.addEventListener('click', function () { mdViewMode = b.dataset.mdView; renderMarkdown(); }); });
+    dom.btnCopyMd.addEventListener('click', copyMarkdown);
+    dom.btnExportMd.addEventListener('click', function () {
+      var name = selectedDate + '-效率复盘.md';
+      downloadFile(name, Markdown.generate(selectedDate, currentDay(), buildMarkdownOpts()), 'text/markdown;charset=utf-8');
+      showToast('已导出 ' + name, 'success');
+    });
+
+    // World Stage
+    document.querySelectorAll('.layer-btn').forEach(function (b) {
+      b.addEventListener('click', function () { if (worldViewport) worldViewport.setLayer(b.dataset.layer); renderWorldSidebar(); });
+    });
+    document.querySelectorAll('.region-pill').forEach(function (b) {
+      b.addEventListener('click', function () { syncRegionPills(b.dataset.region); if (worldViewport) worldViewport.setRegion(b.dataset.region); });
+    });
+    dom.toggleGlobeSpin.addEventListener('change', function (e) { if (worldViewport) worldViewport.setAutoRotate(e.target.checked); });
+    document.querySelectorAll('.ev-cat-chip').forEach(function (b) {
+      b.addEventListener('click', function () {
+        eventCatFilter = b.dataset.evCat;
+        document.querySelectorAll('.ev-cat-chip').forEach(function (x) { x.classList.toggle('active', x === b); });
+        renderWorldSidebar();
+      });
+    });
+
+    // Add Event Modal
+    dom.btnOpenAddEvent.addEventListener('click', function () { dom.addEventDialog.showModal(); });
+    dom.btnCloseAddEvent.addEventListener('click', function () { dom.addEventDialog.close(); });
+    dom.btnCancelAddEvent.addEventListener('click', function () { dom.addEventDialog.close(); });
+    dom.addEventDialog.addEventListener('click', function (e) { if (e.target === dom.addEventDialog) dom.addEventDialog.close(); });
+    dom.evInPreset.addEventListener('change', function (e) {
+      var p = World.CITY_PRESETS[Number(e.target.value)];
+      if (p) { dom.evInLoc.value = p.name; dom.evInLat.value = p.lat; dom.evInLng.value = p.lng; }
+    });
+    dom.formAddEvent.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var p = World.CITY_PRESETS[Number(dom.evInPreset.value)] || { region: 'global' };
+      var ev = {
+        id: Storage.uid('ev'), title: dom.evInTitle.value.trim(), location: dom.evInLoc.value.trim(),
+        region: p.region || 'global', lat: Number(dom.evInLat.value) || 0, lng: Number(dom.evInLng.value) || 0,
+        category: dom.evInCat.value, impact: '高', time: '今日 ' + formatHHMM(new Date()),
+        summary: dom.evInSummary.value.trim(), bookmarked: true
+      };
+      store.worldEvents.unshift(ev); selectedEventId = ev.id; persist();
+      dom.formAddEvent.reset(); dom.addEventDialog.close();
+      renderWorldView(); renderBriefStrip(); renderMarkdown();
+      if (worldViewport) worldViewport.jumpTo2DForEvent(ev);
+      showToast('已添加事件并在 2D 平面地图高亮标注', 'success');
+    });
+
+    // News Controls
+    document.querySelectorAll('.ch-pill').forEach(function (b) {
+      b.addEventListener('click', function () {
+        newsChannel = b.dataset.ch;
+        document.querySelectorAll('.ch-pill').forEach(function (x) { x.classList.toggle('active', x === b); });
+        renderNewsView();
+      });
+    });
+    dom.newsSearch.addEventListener('input', function (e) { newsSearch = e.target.value; renderNewsView(); });
+    dom.btnRefreshNews.addEventListener('click', function () {
+      dom.btnRefreshNews.disabled = true;
+      dom.newsStatusText.textContent = '正在拉取免 Key 实时科技资讯源...';
+      News.fetchLiveTechNews().then(function (liveItems) {
+        var existing = {}; store.news.forEach(function (n) { existing[n.id] = true; });
+        var added = 0;
+        liveItems.reverse().forEach(function (item) { if (!existing[item.id]) { store.news.unshift(item); added++; } });
+        persist(); renderNewsView(); renderBriefStrip();
+        showToast(added > 0 ? '成功同步 ' + added + ' 条实时科技热点' : '实时源已是最新', 'success');
+      }).catch(function () {
+        renderNewsView(); showToast('当前离线或外网受限，继续展示本地精选资讯', 'warn');
+      }).finally(function () { dom.btnRefreshNews.disabled = false; });
+    });
+
+    dom.btnOpenAddNews.addEventListener('click', function () { dom.addNewsDialog.showModal(); });
+    dom.btnCloseAddNews.addEventListener('click', function () { dom.addNewsDialog.close(); });
+    dom.btnCancelAddNews.addEventListener('click', function () { dom.addNewsDialog.close(); });
+    dom.addNewsDialog.addEventListener('click', function (e) { if (e.target === dom.addNewsDialog) dom.addNewsDialog.close(); });
+    dom.formAddNews.addEventListener('submit', function (e) {
+      e.preventDefault();
+      store.news.unshift({
+        id: Storage.uid('nw'), channel: dom.nwInCh.value, title: dom.nwInTitle.value.trim(),
+        summary: dom.nwInSummary.value.trim(), source: dom.nwInSource.value.trim() || '手动收录',
+        time: formatHHMM(new Date()), url: dom.nwInUrl.value.trim(), bookmarked: true
+      });
+      persist(); dom.formAddNews.reset(); dom.addNewsDialog.close();
+      renderNewsView(); renderBriefStrip(); renderMarkdown();
+      showToast('已收录到每日新闻并自动收藏', 'success');
+    });
+
+    // Almanac Hourly Switch & History Controls
+    document.querySelectorAll('.hourly-tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        hourlyViewMode = b.dataset.hmode;
+        renderHourlyGrid(Almanac.computeAlmanac(selectedDate));
+      });
+    });
+    document.querySelectorAll('.hist-tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        historyCatFilter = b.dataset.hcat;
+        document.querySelectorAll('.hist-tab').forEach(function (x) { x.classList.toggle('active', x === b); });
+        renderHistoryTimeline();
+      });
+    });
+    dom.btnSyncHistory.addEventListener('click', function () { loadHistoryForDate(selectedDate, true); });
+
+    // HUD & Settings
+    dom.btnEnterHud.addEventListener('click', function () { dom.hudOverlay.classList.remove('hidden'); });
+    dom.btnExitHud.addEventListener('click', function () { dom.hudOverlay.classList.add('hidden'); });
+    dom.btnHudToggle.addEventListener('click', toggleTimer);
+    dom.btnHudReset.addEventListener('click', resetTimer);
+    dom.btnHudSkip.addEventListener('click', function () { completePhase(true); });
+
+    // Cloud Sync Pill & Settings Sync Actions
+    function renderSyncUI(st) {
+      if (!dom.btnSyncPill) return;
+      dom.btnSyncPill.classList.remove('synced', 'syncing', 'error');
+      if (st.status === 'synced') {
+        dom.btnSyncPill.classList.add('synced');
+        dom.syncPillText.textContent = '☁ 已同步';
+        var tStr = st.lastSyncAt ? formatHHMM(new Date(st.lastSyncAt)) : '';
+        dom.syncStatusDesc.textContent = '☁ 云端已连接（最近同步 ' + (tStr || '刚刚') + '），手机与电脑修改将自动双向同步。';
+      } else if (st.status === 'syncing') {
+        dom.btnSyncPill.classList.add('syncing');
+        dom.syncPillText.textContent = '同步中...';
+      } else if (st.status === 'error') {
+        dom.btnSyncPill.classList.add('error');
+        dom.syncPillText.textContent = '同步异常';
+        dom.syncStatusDesc.textContent = '⚠ ' + (st.lastError || '云端同步失败，当前数据已安全保存在本地。');
+      } else {
+        dom.syncPillText.textContent = '本地存储';
+        dom.syncStatusDesc.textContent = '在 Cloudflare Pages 绑定 AETHER_KV 与 SYNC_PASSPHRASE 后，输入口令即可在手机与电脑间实时同步所有待办、番茄与复盘。';
+      }
+    }
+
+    function applyCloudDataIfPresent(res) {
+      if (res && !res.empty && res.data && res.data.days) {
+        var cloudTs = Number(res.updatedAt) || 0;
+        var localTs = Number(store.updatedAt) || 0;
+        if (store.isDemo || cloudTs >= localTs) {
+          store = Storage.parseImportJSON(JSON.stringify(res.data));
+          store.updatedAt = cloudTs || Date.now();
+          Storage.save(store);
+          applyTheme(store.settings.theme);
+          selectedEventId = store.worldEvents[0] ? store.worldEvents[0].id : null;
+          renderAll();
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (Sync) {
+      Sync.onStatusChange(renderSyncUI);
+      var syncCfg = Sync.loadConfig();
+      if (dom.cfgSyncPass && syncCfg.passphrase) dom.cfgSyncPass.value = syncCfg.passphrase;
+      renderSyncUI(Sync.getState());
+
+      dom.btnSyncPill.addEventListener('click', function () {
+        dom.btnOpenSettings.click();
+      });
+
+      dom.btnSyncConnect.addEventListener('click', function () {
+        var pass = (dom.cfgSyncPass.value || '').trim();
+        if (!pass) { showToast('请输入同步口令', 'warn'); return; }
+        Sync.pull(pass).then(function (res) {
+          if (res.empty) {
+            return Sync.pushNow(store, pass).then(function () {
+              showToast('云端首次初始化成功，已上传当前数据', 'success');
+            });
+          }
+          var replaced = applyCloudDataIfPresent(res);
+          showToast(replaced ? '已连接云端并拉取最新数据' : '已连接云端（本地版本更新，正在上传）', 'success');
+          if (!replaced) return Sync.pushNow(store, pass);
+        }).catch(function (err) {
+          showToast(err.message, 'warn');
+        });
+      });
+
+      dom.btnSyncPull.addEventListener('click', function () {
+        var pass = (dom.cfgSyncPass.value || Sync.loadConfig().passphrase || '').trim();
+        if (!pass) { showToast('请先输入同步口令', 'warn'); return; }
+        Sync.pull(pass).then(function (res) {
+          if (res.empty) { showToast('云端暂无历史数据'); return; }
+          store = Storage.parseImportJSON(JSON.stringify(res.data));
+          store.updatedAt = res.updatedAt || Date.now();
+          Storage.save(store);
+          applyTheme(store.settings.theme);
+          renderAll();
+          showToast('已强制拉取云端最新数据', 'success');
+        }).catch(function (err) { showToast(err.message, 'warn'); });
+      });
+
+      dom.btnSyncPush.addEventListener('click', function () {
+        var pass = (dom.cfgSyncPass.value || Sync.loadConfig().passphrase || '').trim();
+        if (!pass) { showToast('请先输入同步口令', 'warn'); return; }
+        store.updatedAt = Date.now();
+        Storage.save(store);
+        Sync.pushNow(store, pass).then(function () {
+          showToast('已将当前数据上传到 Cloudflare KV', 'success');
+        }).catch(function (err) { showToast(err.message, 'warn'); });
+      });
+
+      dom.btnSyncDisconnect.addEventListener('click', function () {
+        Sync.clearConfig();
+        if (dom.cfgSyncPass) dom.cfgSyncPass.value = '';
+        showToast('已断开云端同步，切换回纯本地存储');
+      });
+
+      // Auto-pull silently on startup if already connected
+      if (syncCfg.enabled && syncCfg.passphrase && Sync.isCloudCapable()) {
+        Sync.pull(syncCfg.passphrase).then(function (res) {
+          if (applyCloudDataIfPresent(res)) {
+            showToast('已从云端同步最新数据', 'success');
+          }
+        }).catch(function () {});
+      }
+    }
+
+    dom.btnOpenSettings.addEventListener('click', function () {
+      dom.cfgFocusMin.value = store.settings.focusMin;
+      dom.cfgShortMin.value = store.settings.shortBreakMin;
+      dom.cfgLongMin.value = store.settings.longBreakMin;
+      dom.cfgAutoStartBreak.checked = Boolean(store.settings.autoStartBreak);
+      dom.cfgSoundChime.checked = Boolean(store.settings.soundChime);
+      dom.settingsDialog.showModal();
+    });
+    dom.btnCloseSettings.addEventListener('click', function () { dom.settingsDialog.close(); });
+    dom.settingsDialog.addEventListener('click', function (e) { if (e.target === dom.settingsDialog) dom.settingsDialog.close(); });
+    dom.btnSaveSettings.addEventListener('click', function () {
+      store.settings.focusMin = Math.max(1, Math.min(120, Number(dom.cfgFocusMin.value) || 25));
+      store.settings.shortBreakMin = Math.max(1, Math.min(30, Number(dom.cfgShortMin.value) || 5));
+      store.settings.longBreakMin = Math.max(1, Math.min(60, Number(dom.cfgLongMin.value) || 15));
+      store.settings.autoStartBreak = dom.cfgAutoStartBreak.checked;
+      store.settings.soundChime = dom.cfgSoundChime.checked;
+      persist();
+      if (!timer.running) { timer.totalSec = getModeDurationSec(timer.mode); timer.remainingSec = timer.totalSec; renderTimer(); }
+      dom.settingsDialog.close(); showToast('计时参数已更新', 'success');
+    });
+    dom.btnTestChime.addEventListener('click', function () { AudioEngine.playChime('focusDone'); });
+    dom.btnExportJson.addEventListener('click', function () {
+      downloadFile('aether-backup-' + Storage.todayKey() + '.json', Storage.exportJSON(store), 'application/json;charset=utf-8');
+      showToast('已导出全量 JSON 备份', 'success');
+    });
+    dom.inputImportJson.addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0]; if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          store = Storage.parseImportJSON(String(reader.result)); persist();
+          applyTheme(store.settings.theme); selectedDate = Storage.todayKey(); resetTimer();
+          loadHistoryForDate(selectedDate, false); renderAll(); dom.settingsDialog.close();
+          showToast('JSON 备份已恢复', 'success');
+        } catch (err) { showToast('导入失败：' + err.message, 'warn'); }
+        e.target.value = '';
+      };
+      reader.readAsText(file);
+    });
+    dom.btnLoadDemo.addEventListener('click', function () {
+      store = Storage.createDemoStore(store.settings.theme); persist();
+      selectedDate = Storage.todayKey();
+      selectedEventId = store.worldEvents[0] ? store.worldEvents[0].id : null;
+      resetTimer(); loadHistoryForDate(selectedDate, false); renderAll(); dom.settingsDialog.close();
+      showToast('已重置为完整演示数据');
+    });
+
+    // Global Keyboard Shortcuts
+    document.addEventListener('keydown', function (e) {
+      var tag = document.activeElement && document.activeElement.tagName;
+      var isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.key === 'Escape') {
+        if (!dom.hudOverlay.classList.contains('hidden')) { dom.hudOverlay.classList.add('hidden'); return; }
+        if (!dom.settingsDialog.open && !dom.addEventDialog.open && !dom.addNewsDialog.open && activeView !== 'cover') {
+          switchView('cover');
+        }
+        return;
+      }
+      if (isTyping || dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open) return;
+      if (e.code === 'Space') { e.preventDefault(); toggleTimer(); }
+      else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); dom.hudOverlay.classList.toggle('hidden'); }
+      else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetTimer(); }
+      else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); switchView('workspace'); dom.todoInput.focus(); }
+      else if (e.key === '0') switchView('cover');
+      else if (e.key === '1') switchView('workspace');
+      else if (e.key === '2') switchView('world');
+      else if (e.key === '3') switchView('news');
+      else if (e.key === '4') switchView('almanac');
+    });
+  }
+
+  function registerPWA() {
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+  }
+
+  function init() {
+    cacheDom();
+    applyTheme(store.settings.theme || 'light');
+    initDials();
+    initWorldStage();
+    bindEvents();
+    startClock();
+    loadHistoryForDate(selectedDate, false);
+    switchView('cover');
+    renderAll();
+    registerPWA();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

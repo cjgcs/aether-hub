@@ -1,0 +1,305 @@
+/* ==========================================================================
+   AETHER // Storage & Data Model (Pure localStorage, offline-first)
+   Backward-compatible with v1 data while adding Theme, News, World Events & Brief.
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  window.Aether = window.Aether || {};
+
+  var STORAGE_KEY = 'aether_cockpit_v1';
+  var WEEKDAYS_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  var WEEKDAYS_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function formatDateKey(date) {
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+  }
+
+  function parseDateKey(dateKey) {
+    var parts = String(dateKey).split('-');
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0);
+  }
+
+  function todayKey() {
+    return formatDateKey(new Date());
+  }
+
+  function offsetDateKey(dateKey, deltaDays) {
+    var d = parseDateKey(dateKey);
+    d.setDate(d.getDate() + deltaDays);
+    return formatDateKey(d);
+  }
+
+  function getWeekdayEn(dateKey) {
+    return WEEKDAYS_EN[parseDateKey(dateKey).getDay()];
+  }
+
+  function getWeekdayZh(dateKey) {
+    return WEEKDAYS_ZH[parseDateKey(dateKey).getDay()];
+  }
+
+  function getLastNDaysKeys(endDateKey, n) {
+    var arr = [];
+    for (var i = n - 1; i >= 0; i--) {
+      arr.push(offsetDateKey(endDateKey, -i));
+    }
+    return arr;
+  }
+
+  function uid(prefix) {
+    return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function defaultSettings() {
+    return {
+      theme: 'light',
+      focusMin: 25,
+      shortBreakMin: 5,
+      longBreakMin: 15,
+      autoStartBreak: false,
+      soundChime: true,
+      includeYaml: true,
+      includeBriefing: true,
+      ambientVolume: 35
+    };
+  }
+
+  function createEmptyDay() {
+    return {
+      tasks: [],
+      lockedTaskId: null,
+      sessions: [],
+      reflection: {
+        energy: 4,
+        focusScore: 4,
+        highlight: '',
+        friction: '',
+        tomorrow: '',
+        notes: ''
+      },
+      rolloverDismissed: false
+    };
+  }
+
+  function defaultNewsList() {
+    return window.Aether.News ? window.Aether.News.createDefaultNews() : [];
+  }
+
+  function defaultWorldEventsList() {
+    return window.Aether.World ? window.Aether.World.createDefaultEvents() : [];
+  }
+
+  function createEmptyStore(existingSettings, existingNews, existingEvents) {
+    var today = todayKey();
+    var store = {
+      version: 2,
+      isDemo: false,
+      settings: Object.assign(defaultSettings(), existingSettings || {}),
+      days: {},
+      news: Array.isArray(existingNews) && existingNews.length ? existingNews : defaultNewsList(),
+      worldEvents: Array.isArray(existingEvents) && existingEvents.length ? existingEvents : defaultWorldEventsList()
+    };
+    store.days[today] = createEmptyDay();
+    return store;
+  }
+
+  function createDemoStore(preserveTheme) {
+    var today = todayKey();
+    var settings = defaultSettings();
+    if (preserveTheme) settings.theme = preserveTheme;
+
+    var store = {
+      version: 2,
+      isDemo: true,
+      settings: settings,
+      days: {},
+      news: defaultNewsList(),
+      worldEvents: defaultWorldEventsList()
+    };
+
+    var pastProfiles = [
+      { offset: -6, pomos: 3, highlight: '完成新季度个人知识库结构梳理，建立每日 Markdown 归档规范。', friction: '下午临时沟通偏多，切碎了连续思考时间。', tomorrow: '上午优先攻克核心模块原型设计。', energy: 4, focus: 4 },
+      { offset: -5, pomos: 5, highlight: '连续 5 个番茄钟零中断推进核心功能开发，心流体验极佳。', friction: '午后略微犯困，短休没有离开座位。', tomorrow: '补齐边界用例并做一次完整自测。', energy: 4, focus: 5 },
+      { offset: -4, pomos: 2, highlight: '快速清理积压的 6 项琐碎待办，心理负担显著下降。', friction: '切换任务过于频繁，深度工作时长偏少。', tomorrow: '把 P0 任务放在上午前两个小时集中完成。', energy: 3, focus: 3 },
+      { offset: -3, pomos: 6, highlight: '输出完整技术方案文档并同步评审意见，推进效率超出预期。', friction: '傍晚收尾阶段略显疲劳，需注意控制晚间用眼时间。', tomorrow: '根据评审反馈收敛接口细节。', energy: 5, focus: 5 },
+      { offset: -2, pomos: 4, highlight: '重构核心状态流，代码复杂度下降近一半。', friction: '早间刷消息花了 20 分钟才进入状态。', tomorrow: '开启静音模式，先跑完第一个番茄钟再看消息。', energy: 4, focus: 4 },
+      { offset: -1, pomos: 5, highlight: '顺利完成阶段性里程碑交付，并沉淀了可复用的检查清单。', friction: '文档撰写低估了耗时，比预期多用 1 个番茄。', tomorrow: '进入下一阶段核心仪表盘与复盘体验打磨。', energy: 4, focus: 5 }
+    ];
+
+    pastProfiles.forEach(function (p) {
+      var key = offsetDateKey(today, p.offset);
+      var sessions = [];
+      for (var i = 0; i < p.pomos; i++) {
+        var h = 9 + Math.floor((i * 35) / 60);
+        var m = (i * 35) % 60;
+        var endM = m + 25;
+        var endH = h + Math.floor(endM / 60);
+        endM = endM % 60;
+        sessions.push({
+          id: uid('ses'),
+          startTime: pad2(h) + ':' + pad2(m),
+          endTime: pad2(endH) + ':' + pad2(endM),
+          durationMin: 25,
+          taskTitle: i < 2 ? '深度推进核心主线任务' : '细节打磨与阶段性复盘'
+        });
+      }
+      store.days[key] = {
+        tasks: [
+          { id: uid('t'), title: '核心主线任务推进', priority: 'P0', est: 3, donePomos: Math.min(3, p.pomos), done: true, createdAt: key },
+          { id: uid('t'), title: '日常事项整理与收尾归档', priority: 'P1', est: 2, donePomos: Math.max(0, p.pomos - 3), done: true, createdAt: key }
+        ],
+        lockedTaskId: null,
+        sessions: sessions,
+        reflection: {
+          energy: p.energy,
+          focusScore: p.focus,
+          highlight: p.highlight,
+          friction: p.friction,
+          tomorrow: p.tomorrow,
+          notes: '演示历史存档 — 点击顶部「清空示例」即可开始你的真实记录。'
+        },
+        rolloverDismissed: true
+      };
+    });
+
+    var focusTaskId = uid('t');
+    store.days[today] = {
+      tasks: [
+        { id: focusTaskId, title: '完成核心项目架构方案评审与文档定稿', priority: 'P0', est: 4, donePomos: 2, done: false, createdAt: today },
+        { id: uid('t'), title: '梳理本周关键指标并同步阶段进展', priority: 'P0', est: 2, donePomos: 2, done: true, createdAt: today },
+        { id: uid('t'), title: '深度阅读《系统化思考》第三章并记录笔记', priority: 'P1', est: 2, donePomos: 0, done: false, createdAt: today },
+        { id: uid('t'), title: '整理桌面与收件箱，归档历史参考资料', priority: 'P2', est: 1, donePomos: 1, done: true, createdAt: today },
+        { id: uid('t'), title: '晚间 30 分钟体能恢复与拉伸训练', priority: 'P2', est: 1, donePomos: 0, done: false, createdAt: today }
+      ],
+      lockedTaskId: focusTaskId,
+      sessions: [
+        { id: uid('ses'), startTime: '09:10', endTime: '09:35', durationMin: 25, taskTitle: '梳理本周关键指标并同步阶段进展' },
+        { id: uid('ses'), startTime: '09:42', endTime: '10:07', durationMin: 25, taskTitle: '梳理本周关键指标并同步阶段进展' },
+        { id: uid('ses'), startTime: '10:25', endTime: '10:50', durationMin: 25, taskTitle: '完成核心项目架构方案评审与文档定稿' },
+        { id: uid('ses'), startTime: '11:00', endTime: '11:25', durationMin: 25, taskTitle: '完成核心项目架构方案评审与文档定稿' }
+      ],
+      reflection: {
+        energy: 4,
+        focusScore: 5,
+        highlight: '上午借助番茄锁定机制连续推进 4 个深度时段，顺利完成关键指标梳理并把核心方案写完 70%。',
+        friction: '中段有一次临时消息弹窗打断了 5 分钟；已切换为专注时段关闭通知。',
+        tomorrow: '1. 收尾方案评审意见并冻结 v1 范围\n2. 预留 2 个整块番茄用于深度阅读与输出',
+        notes: '配合“静谧雨声”环境音和全屏 HUD 模式，进入心流的速度明显加快。'
+      },
+      rolloverDismissed: true
+    };
+
+    return store;
+  }
+
+  function ensureDay(store, dateKey) {
+    if (!store.days) store.days = {};
+    if (!store.days[dateKey]) {
+      store.days[dateKey] = createEmptyDay();
+    } else {
+      var d = store.days[dateKey];
+      if (!Array.isArray(d.tasks)) d.tasks = [];
+      if (!Array.isArray(d.sessions)) d.sessions = [];
+      if (!d.reflection) d.reflection = createEmptyDay().reflection;
+    }
+    return store.days[dateKey];
+  }
+
+  function hydrateStore(parsed) {
+    parsed.version = 2;
+    parsed.settings = Object.assign(defaultSettings(), parsed.settings || {});
+    if (!Array.isArray(parsed.news) || parsed.news.length === 0) {
+      parsed.news = defaultNewsList();
+    }
+    if (!Array.isArray(parsed.worldEvents) || parsed.worldEvents.length === 0) {
+      parsed.worldEvents = defaultWorldEventsList();
+    }
+    ensureDay(parsed, todayKey());
+    return parsed;
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        var demo = createDemoStore();
+        save(demo);
+        return demo;
+      }
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !parsed.days) {
+        var fallback = createDemoStore();
+        save(fallback);
+        return fallback;
+      }
+      // If upgrading from v1 demo where today wasn't populated, keep user data safely
+      return hydrateStore(parsed);
+    } catch (err) {
+      return createDemoStore();
+    }
+  }
+
+  function save(store) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function getYesterdayUnfinished(store, todayDateKey) {
+    var yesterdayKey = offsetDateKey(todayDateKey, -1);
+    var yDay = store.days && store.days[yesterdayKey];
+    if (!yDay || !Array.isArray(yDay.tasks)) return [];
+    var todayDay = ensureDay(store, todayDateKey);
+    if (todayDay.rolloverDismissed) return [];
+
+    var existingTitles = {};
+    todayDay.tasks.forEach(function (t) {
+      existingTitles[t.title.trim()] = true;
+    });
+
+    return yDay.tasks.filter(function (t) {
+      return !t.done && !existingTitles[t.title.trim()];
+    });
+  }
+
+  function exportJSON(store) {
+    return JSON.stringify(store, null, 2);
+  }
+
+  function parseImportJSON(rawText) {
+    var parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || !parsed.days || typeof parsed.days !== 'object') {
+      throw new Error('无效的 AETHER 备份文件格式');
+    }
+    parsed.isDemo = false;
+    return hydrateStore(parsed);
+  }
+
+  window.Aether.Storage = {
+    todayKey: todayKey,
+    offsetDateKey: offsetDateKey,
+    getWeekdayEn: getWeekdayEn,
+    getWeekdayZh: getWeekdayZh,
+    getLastNDaysKeys: getLastNDaysKeys,
+    uid: uid,
+    pad2: pad2,
+    defaultSettings: defaultSettings,
+    createEmptyDay: createEmptyDay,
+    createEmptyStore: createEmptyStore,
+    createDemoStore: createDemoStore,
+    ensureDay: ensureDay,
+    load: load,
+    save: save,
+    getYesterdayUnfinished: getYesterdayUnfinished,
+    exportJSON: exportJSON,
+    parseImportJSON: parseImportJSON
+  };
+})();

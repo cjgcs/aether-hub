@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#4285f4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="AETHER">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="apple-touch-icon" href="assets/icon.svg">
+  <title>AETHER // 效率与世界简报工作台</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-timer-mode="focus" data-timer-state="idle">
+  <div class="bg-canvas" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Unified Top Navigation Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" id="brand-home" title="返回总览大封面">
+          <span class="g-dots" aria-hidden="true">
+            <i class="dot-b"></i><i class="dot-r"></i><i class="dot-y"></i><i class="dot-g"></i>
+          </span>
+          <span class="brand-title">AETHER</span>
+          <span class="brand-tag">HUB</span>
+        </div>
+
+        <button type="button" class="btn-back-cover hidden" id="btn-back-cover" title="返回总览大封面 (Esc)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          <span>返回封面</span>
+        </button>
+
+        <div class="date-nav" role="group" aria-label="日期导航">
+          <button type="button" class="icon-btn" id="btn-prev-day" title="前一天" aria-label="前一天">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <label class="date-display" title="选择任意日期查看任务、老黄历与历史">
+            <span id="date-label" class="mono">----</span>
+            <span id="weekday-label" class="weekday-pill">---</span>
+            <input type="date" id="date-picker" class="date-input-hidden" aria-label="选择日期">
+          </label>
+          <button type="button" class="icon-btn" id="btn-next-day" title="后一天" aria-label="后一天">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+          <button type="button" class="btn-ghost btn-xs hidden" id="btn-jump-today">今日</button>
+        </div>
+      </div>
+
+      <!-- 5-Tab Navigation (Grand Cover + 4 Secondary Views) -->
+      <nav class="main-nav" role="tablist" aria-label="主页面导航">
+        <button type="button" class="nav-tab nav-cover active" data-view="cover" role="tab" aria-selected="true">
+          <span class="nav-dot"></span>
+          <span>总览封面</span>
+        </button>
+        <button type="button" class="nav-tab nav-blue" data-view="workspace" role="tab" aria-selected="false">
+          <span class="nav-dot"></span>
+          <span>效率工作台</span>
+        </button>
+        <button type="button" class="nav-tab nav-red" data-view="world" role="tab" aria-selected="false">
+          <span class="nav-dot"></span>
+          <span>全球重大事件</span>
+        </button>
+        <button type="button" class="nav-tab nav-yellow" data-view="news" role="tab" aria-selected="false">
+          <span class="nav-dot"></span>
+          <span>每日新闻</span>
+        </button>
+        <button type="button" class="nav-tab nav-green" data-view="almanac" role="tab" aria-selected="false">
+          <span class="nav-dot"></span>
+          <span>老黄历与历史</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" class="mini-pomo-pill hidden" id="mini-pomo-pill" title="点击回到效率工作台或启停番茄钟">
+          <span class="mini-pomo-dot"></span>
+          <span class="mono" id="mini-pomo-time">25:00</span>
+          <span class="mini-pomo-state" id="mini-pomo-state">专注</span>
+        </button>
+
+        <div class="header-clock mono" id="kpi-clock" title="本地实时时间">--:--:--</div>
+
+        <button type="button" class="sync-pill" id="btn-sync-pill" title="配置 Cloudflare 跨端云同步（手机/电脑实时同步）">
+          <span class="sync-dot"></span>
+          <span id="sync-pill-text">本地存储</span>
+        </button>
+
+        <button type="button" class="btn-demo-clear hidden" id="btn-clear-demo" title="清空演示数据，开启你的真实记录">
+          <span class="pulse-dot"></span>
+          <span>清空示例</span>
+        </button>
+
+        <button type="button" class="icon-btn theme-btn" id="btn-toggle-theme" title="切换谷歌亮彩 / 暗夜模式" aria-label="切换明暗主题">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+          <svg class="icon-moon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        </button>
+
+        <button type="button" class="btn-hud" id="btn-enter-hud" title="全屏专注 HUD (快捷键 F)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+          <span>HUD</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-open-settings" title="计时设置 / JSON 备份 / 快捷键" aria-label="系统设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- =====================================================================
+         VIEW 0: 统一大封面 (Grand Bento Hub Cover — Click Cards to Enter Subpages)
+         ===================================================================== -->
+    <div class="page-view active" id="view-cover">
+      <!-- Compact Hero Banner -->
+      <section class="cover-hero">
+        <div class="cover-hero-left">
+          <h1 class="cover-greeting" id="cover-greeting">今日效率与世界简报</h1>
+          <p class="cover-sub" id="cover-sub">2026年11月27日 星期五 · 丙午年 农历十月十九 · 点击下方任意模块进入二级工作界面</p>
+        </div>
+        <div class="cover-hero-right">
+          <div class="cover-now-shichen" id="cover-now-shichen">
+            <span class="shichen-live-dot"></span>
+            <span id="cover-shichen-text">当前时辰加载中...</span>
+          </div>
+          <div class="cover-kpi-row">
+            <span class="kpi-chip kpi-blue">专注 <strong class="mono" id="cover-kpi-mins">0m</strong></span>
+            <span class="kpi-chip kpi-red">番茄 <strong class="mono" id="cover-kpi-pomos">0</strong></span>
+            <span class="kpi-chip kpi-green">待办 <strong class="mono" id="cover-kpi-tasks">0/0</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2x2 Interactive Google Multi-Color Bento Grid -->
+      <main class="cover-grid">
+        <!-- Bento 1: 效率工作台 -->
+        <article class="panel cover-card accent-blue" data-open-view="workspace" tabindex="0" role="button" aria-label="进入效率工作台">
+          <div class="cover-card-head">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-blue mono">01</span>
+              <h2 class="panel-title">效率工作台 · 番茄钟 & 待办 & 复盘</h2>
+            </div>
+            <span class="enter-chip enter-blue">进入工作台 →</span>
+          </div>
+
+          <div class="cover-work-body">
+            <div class="cover-pomo-widget">
+              <div class="cover-dial-ring">
+                <svg viewBox="0 0 120 120" class="cover-dial-svg" aria-hidden="true">
+                  <circle class="dial-track" cx="60" cy="60" r="50" fill="none" stroke-width="6"></circle>
+                  <circle class="dial-progress" id="cover-dial-progress" cx="60" cy="60" r="50" fill="none" stroke-width="6"></circle>
+                </svg>
+                <div class="cover-dial-center">
+                  <span class="cover-dial-time mono" id="cover-timer-display">25:00</span>
+                  <span class="cover-dial-lbl" id="cover-timer-state">专注待机</span>
+                </div>
+              </div>
+              <button type="button" class="btn-primary btn-xs" id="btn-cover-timer-toggle">启动专注</button>
+            </div>
+
+            <div class="cover-todo-preview">
+              <div class="cover-sec-lbl">今日重点待办与进度</div>
+              <ul class="cover-todo-list" id="cover-todo-list"></ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- Bento 2: 全球重大事件（实时 3D 微缩地球 + 点击直接跳 2D 平面地图） -->
+        <article class="panel cover-card accent-red" data-open-view="world" tabindex="0" role="button" aria-label="进入全球重大事件地球与地图">
+          <div class="cover-card-head">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-red mono">02</span>
+              <h2 class="panel-title">全球重大事件 · 3D 地球 / 2D 平面地图</h2>
+            </div>
+            <span class="enter-chip enter-red">进入地球与地图 →</span>
+          </div>
+
+          <div class="cover-world-body">
+            <div class="cover-globe-box" title="点击地球信标直接跳转至 2D 平面地图精准定位">
+              <canvas id="cover-globe-canvas" class="cover-globe-canvas" aria-label="微缩 3D 地球模型"></canvas>
+              <span class="cover-globe-tip">点信标直达 2D 地图</span>
+            </div>
+            <div class="cover-world-list-wrap">
+              <div class="cover-sec-lbl">今日全球热点定位（点击任一条直达 2D 平面图）</div>
+              <ul class="cover-event-list" id="cover-event-list"></ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- Bento 3: 每日新闻（五大谷歌色频道） -->
+        <article class="panel cover-card accent-yellow" data-open-view="news" tabindex="0" role="button" aria-label="进入每日新闻">
+          <div class="cover-card-head">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-yellow mono">03</span>
+              <h2 class="panel-title">每日新闻 · 科技 / 时事 / 人文 / 财经 / 生活</h2>
+            </div>
+            <span class="enter-chip enter-yellow">阅读全部资讯 →</span>
+          </div>
+
+          <div class="cover-news-body">
+            <div class="cover-news-list" id="cover-news-list"></div>
+          </div>
+        </article>
+
+        <!-- Bento 4: 老黄历（含当前小时宜忌） & 历史上的今天 -->
+        <article class="panel cover-card accent-green" data-open-view="almanac" tabindex="0" role="button" aria-label="进入老黄历与历史上的今天">
+          <div class="cover-card-head">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-green mono">04</span>
+              <h2 class="panel-title">传统老黄历 · 逐时宜忌 & 历史上的今天</h2>
+            </div>
+            <span class="enter-chip enter-green">查看完整老黄历 →</span>
+          </div>
+
+          <div class="cover-almanac-body">
+            <div class="cover-alm-left">
+              <div class="cover-alm-banner">
+                <div>
+                  <div class="cover-alm-lunar" id="cover-alm-lunar">农历十月十九</div>
+                  <div class="cover-alm-gz" id="cover-alm-gz">丙午年 · 乙巳日</div>
+                </div>
+                <span class="cover-alm-god" id="cover-alm-god">黄道吉日</span>
+              </div>
+              <div class="cover-alm-yiji">
+                <div class="cover-yiji-row"><em class="tag-yi">宜</em><span id="cover-alm-yi">--</span></div>
+                <div class="cover-yiji-row"><em class="tag-ji">忌</em><span id="cover-alm-ji">--</span></div>
+              </div>
+              <div class="cover-hour-box" id="cover-hour-box">
+                <div class="cover-hour-head">
+                  <strong id="cover-hour-title">当前未时 (13:00–15:00)</strong>
+                  <span class="hour-luck" id="cover-hour-luck">吉</span>
+                </div>
+                <div class="cover-hour-detail" id="cover-hour-detail">--</div>
+              </div>
+            </div>
+
+            <div class="cover-hist-right">
+              <div class="cover-sec-lbl">历史上的今天（<span id="cover-hist-mmdd">11-27</span>）</div>
+              <ul class="cover-hist-list" id="cover-hist-list"></ul>
+            </div>
+          </div>
+        </article>
+      </main>
+    </div>
+
+    <!-- =====================================================================
+         VIEW 1: 效率工作台 (Secondary Page)
+         ===================================================================== -->
+    <div class="page-view hidden" id="view-workspace">
+      <div class="brief-strip" aria-label="今日简报速览">
+        <div class="brief-kpis">
+          <span class="kpi-chip kpi-blue">专注 <strong class="mono" id="kpi-focus-mins">0m</strong></span>
+          <span class="kpi-chip kpi-red">番茄 <strong class="mono" id="kpi-pomodoros">0</strong></span>
+          <span class="kpi-chip kpi-green">待办 <strong class="mono" id="kpi-completion">0/0</strong></span>
+        </div>
+        <div class="brief-pills">
+          <button type="button" class="brief-pill pill-almanac" data-goto="almanac">
+            <span class="pill-badge">黄历</span>
+            <span class="pill-text" id="brief-almanac-text">计算中...</span>
+          </button>
+          <button type="button" class="brief-pill pill-world" data-goto="world">
+            <span class="pill-badge">地球</span>
+            <span class="pill-text" id="brief-world-text">全球重大事件追踪</span>
+          </button>
+          <button type="button" class="brief-pill pill-news" data-goto="news">
+            <span class="pill-badge">头条</span>
+            <span class="pill-text" id="brief-news-text">今日科技与人文资讯</span>
+          </button>
+          <button type="button" class="brief-pill pill-history" data-goto="almanac">
+            <span class="pill-badge">历史</span>
+            <span class="pill-text" id="brief-history-text">历史上的今天</span>
+          </button>
+        </div>
+      </div>
+
+      <main class="workbench">
+        <section class="pane pane-left" aria-label="专注执行区">
+          <article class="panel panel-pomodoro accent-blue">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-badge badge-blue mono">01</span>
+                <h2 class="panel-title">精密番茄钟</h2>
+              </div>
+              <div class="mode-switch" role="tablist" aria-label="计时模式">
+                <button type="button" class="mode-pill active" data-mode="focus" role="tab" aria-selected="true">专注</button>
+                <button type="button" class="mode-pill" data-mode="shortBreak" role="tab" aria-selected="false">短休</button>
+                <button type="button" class="mode-pill" data-mode="longBreak" role="tab" aria-selected="false">长休</button>
+              </div>
+            </div>
+
+            <div class="pomo-body">
+              <div class="dial-stage">
+                <svg class="dial-svg" viewBox="0 0 260 260" aria-hidden="true">
+                  <g class="dial-ticks" id="main-dial-ticks"></g>
+                  <circle class="dial-scanner" cx="130" cy="130" r="118" fill="none" stroke-dasharray="28 340"></circle>
+                  <circle class="dial-track" cx="130" cy="130" r="96" fill="none"></circle>
+                  <circle class="dial-progress" id="main-dial-progress" cx="130" cy="130" r="96" fill="none"></circle>
+                  <circle class="dial-inner-ring" cx="130" cy="130" r="82" fill="none"></circle>
+                </svg>
+
+                <div class="dial-readout">
+                  <span class="dial-status mono" id="timer-status-badge">STANDBY</span>
+                  <div class="dial-time mono" id="timer-display">25:00</div>
+                  <span class="dial-meta mono" id="timer-cycle-info">CYCLE #01 · 25M</span>
+                </div>
+              </div>
+
+              <div class="pomo-controls-col">
+                <div class="locked-target-box" id="locked-target-box">
+                  <div class="locked-target-label">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="22" y1="12" x2="18" y2="12"></line><line x1="6" y1="12" x2="2" y2="12"></line><line x1="12" y1="6" x2="12" y2="2"></line><line x1="12" y1="22" x2="12" y2="18"></line></svg>
+                    <span>当前锁定目标</span>
+                    <button type="button" class="btn-unlink hidden" id="btn-unlock-task">解除</button>
+                  </div>
+                  <div class="locked-target-title" id="locked-target-title">未锁定任务 — 点击下方待办的瞄准图标</div>
+                  <div class="locked-target-pips" id="locked-target-pips"></div>
+                </div>
+
+                <div class="timer-btn-row">
+                  <button type="button" class="btn-primary btn-timer-main" id="btn-timer-toggle">
+                    <span class="btn-icon-play" id="timer-toggle-icon">
+                      <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                    </span>
+                    <span id="timer-toggle-text">启动专注</span>
+                  </button>
+                  <button type="button" class="btn-secondary icon-only" id="btn-timer-reset" title="重置计时 (R)" aria-label="重置计时">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+                  </button>
+                  <button type="button" class="btn-secondary icon-only" id="btn-timer-skip" title="完成并切换下一阶段" aria-label="跳过当前阶段">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+                  </button>
+                </div>
+
+                <div class="audio-bar">
+                  <div class="audio-head">
+                    <span class="audio-label">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+                      <span>声学白噪音</span>
+                    </span>
+                    <div class="eq-bars" id="audio-eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                  </div>
+                  <div class="audio-pills" role="group" aria-label="环境白噪音选择">
+                    <button type="button" class="sound-pill active" data-sound="off">静音</button>
+                    <button type="button" class="sound-pill" data-sound="rain">静谧雨声</button>
+                    <button type="button" class="sound-pill" data-sound="white">柔和白噪</button>
+                    <button type="button" class="sound-pill" data-sound="drone">深空低频</button>
+                  </div>
+                  <div class="audio-vol-row">
+                    <span class="mono vol-label">VOL</span>
+                    <input type="range" id="audio-volume" min="0" max="100" value="35" aria-label="环境音量">
+                    <span class="mono vol-val" id="audio-vol-val">35%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="panel panel-todos accent-red">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-badge badge-red mono">02</span>
+                <h2 class="panel-title">今日待办</h2>
+                <span class="badge-count mono" id="todo-count-badge">0</span>
+              </div>
+              <div class="filter-tabs" role="tablist" aria-label="任务筛选">
+                <button type="button" class="filter-tab active" data-filter="all">全部</button>
+                <button type="button" class="filter-tab" data-filter="active">待办</button>
+                <button type="button" class="filter-tab" data-filter="done">已完成</button>
+              </div>
+            </div>
+
+            <div class="rollover-banner hidden" id="rollover-banner">
+              <div class="rollover-text">
+                <span class="rollover-dot"></span>
+                <span id="rollover-msg">昨日有 0 项未完成任务可结转</span>
+              </div>
+              <div class="rollover-actions">
+                <button type="button" class="btn-xs btn-blue-soft" id="btn-rollover-accept">一键结转</button>
+                <button type="button" class="btn-xs btn-ghost" id="btn-rollover-dismiss">忽略</button>
+              </div>
+            </div>
+
+            <form class="todo-add-form" id="todo-add-form" autocomplete="off">
+              <div class="priority-picker" role="group" aria-label="任务优先级">
+                <button type="button" class="prio-btn prio-p0" data-prio="P0">P0</button>
+                <button type="button" class="prio-btn prio-p1 active" data-prio="P1">P1</button>
+                <button type="button" class="prio-btn prio-p2" data-prio="P2">P2</button>
+              </div>
+              <input type="text" id="todo-input" class="todo-input" placeholder="输入今日任务，按 Enter 快速录入 (快捷键 N)..." maxlength="120" aria-label="新增任务标题">
+              <div class="est-stepper" title="预估番茄钟数">
+                <button type="button" class="step-btn" id="btn-est-minus" aria-label="减少预估">−</button>
+                <span class="mono est-val" id="todo-est-val">2</span>
+                <span class="est-unit">🍅</span>
+                <button type="button" class="step-btn" id="btn-est-plus" aria-label="增加预估">+</button>
+              </div>
+              <button type="submit" class="btn-add-todo" title="添加任务" aria-label="添加任务">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+            </form>
+
+            <ul class="todo-list" id="todo-list" aria-label="任务列表"></ul>
+          </article>
+        </section>
+
+        <section class="pane pane-right" aria-label="复盘与导出区">
+          <article class="panel panel-reflection accent-green">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-badge badge-green mono">03</span>
+                <h2 class="panel-title">每日复盘 & 专注趋势</h2>
+              </div>
+
+              <div class="signal-meters">
+                <div class="signal-group" data-metric="energy">
+                  <span class="signal-label">能量</span>
+                  <div class="signal-bars" id="meter-energy" role="radiogroup" aria-label="能量打分"></div>
+                  <span class="signal-num mono" id="val-energy">4/5</span>
+                </div>
+                <div class="signal-group" data-metric="focusScore">
+                  <span class="signal-label">专注</span>
+                  <div class="signal-bars" id="meter-focus" role="radiogroup" aria-label="专注度打分"></div>
+                  <span class="signal-num mono" id="val-focus">4/5</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="trend-strip">
+              <div class="trend-info">
+                <span class="trend-title mono">7-DAY FOCUS</span>
+                <span class="trend-summary mono" id="trend-summary">近 7 天累计 0m · 点击柱条切换日期</span>
+              </div>
+              <div class="trend-chart" id="trend-chart" role="group" aria-label="近七天专注趋势图"></div>
+            </div>
+
+            <div class="reflection-grid">
+              <label class="ref-field">
+                <span class="ref-label"><em class="mono">01</em> 今日高亮</span>
+                <textarea id="ref-highlight" rows="2" placeholder="今天最有成就感、最值得记住的进展是什么？"></textarea>
+              </label>
+              <label class="ref-field">
+                <span class="ref-label"><em class="mono">02</em> 阻碍与改进</span>
+                <textarea id="ref-friction" rows="2" placeholder="什么打断了心流？明天如何规避或优化？"></textarea>
+              </label>
+              <label class="ref-field">
+                <span class="ref-label"><em class="mono">03</em> 明日首要目标</span>
+                <textarea id="ref-tomorrow" rows="2" placeholder="明天一早最先启动的核心任务（1~3 件）..."></textarea>
+              </label>
+              <label class="ref-field">
+                <span class="ref-label"><em class="mono">04</em> 自由备注</span>
+                <textarea id="ref-notes" rows="2" placeholder="灵感碎片、新闻摘录或情绪记录..."></textarea>
+              </label>
+            </div>
+          </article>
+
+          <article class="panel panel-markdown accent-purple">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-badge badge-purple mono">04</span>
+                <h2 class="panel-title">实时 Markdown 日志</h2>
+              </div>
+
+              <div class="md-toolbar">
+                <label class="toggle-chip" title="包含 Obsidian 兼容的 YAML Frontmatter">
+                  <input type="checkbox" id="toggle-yaml" checked>
+                  <span class="toggle-track"></span>
+                  <span class="mono">YAML</span>
+                </label>
+
+                <label class="toggle-chip" title="附加今日老黄历宜忌、收藏新闻与关注全球事件">
+                  <input type="checkbox" id="toggle-briefing" checked>
+                  <span class="toggle-track"></span>
+                  <span>含简报</span>
+                </label>
+
+                <div class="view-switch" role="tablist" aria-label="预览模式">
+                  <button type="button" class="view-tab active" data-md-view="preview" role="tab" aria-selected="true">渲染</button>
+                  <button type="button" class="view-tab" data-md-view="raw" role="tab" aria-selected="false">源码</button>
+                </div>
+
+                <button type="button" class="btn-secondary btn-sm" id="btn-copy-md" title="复制 Markdown">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                  <span id="copy-md-text">复制</span>
+                </button>
+
+                <button type="button" class="btn-primary btn-sm" id="btn-export-md" title="导出当日 .md 文件">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span>导出 .md</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="md-viewport">
+              <div class="md-rendered" id="md-preview"></div>
+              <pre class="md-raw mono hidden" id="md-raw"></pre>
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <!-- =====================================================================
+         VIEW 2: 每日重大事件汇报 (Refined 3D Globe -> Click Jumps to 2D Flat Map)
+         ===================================================================== -->
+    <div class="page-view hidden" id="view-world">
+      <div class="world-layout">
+        <section class="panel world-stage-panel accent-blue">
+          <div class="panel-header world-stage-header">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-red mono">GEO</span>
+              <h2 class="panel-title">全球重大事件态势（高清双层地图）</h2>
+            </div>
+
+            <div class="layer-switch" role="tablist" aria-label="地球与平面地图切换">
+              <button type="button" class="layer-btn active" data-layer="globe" role="tab" aria-selected="true">
+                <span>🌐 第一层 · 3D 地球模型</span>
+              </button>
+              <button type="button" class="layer-btn" data-layer="map" role="tab" aria-selected="false">
+                <span>🗺️ 第二层 · 2D 平面地图</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="world-subbar">
+            <div class="region-pills" role="group" aria-label="区域视角切换">
+              <button type="button" class="region-pill active" data-region="global">全球视野</button>
+              <button type="button" class="region-pill" data-region="apac">亚太</button>
+              <button type="button" class="region-pill" data-region="europe">欧洲</button>
+              <button type="button" class="region-pill" data-region="americas">美洲</button>
+              <button type="button" class="region-pill" data-region="mena">中东与非洲</button>
+            </div>
+            <div class="world-sub-actions">
+              <label class="toggle-chip" id="wrap-auto-rotate" title="开启或暂停地球自转">
+                <input type="checkbox" id="toggle-globe-spin" checked>
+                <span class="toggle-track"></span>
+                <span>自动自转</span>
+              </label>
+              <span class="world-hint" id="world-stage-hint">拖拽旋转地球 · 点击任意事件信标直接跳转 2D 平面地图</span>
+            </div>
+          </div>
+
+          <div class="geo-canvas-wrap">
+            <canvas id="world-globe-canvas" class="geo-canvas" aria-label="3D 地球事件模型"></canvas>
+            <canvas id="world-map-canvas" class="geo-canvas hidden" aria-label="2D 平面世界事件地图"></canvas>
+            <div class="map-tooltip hidden" id="world-tooltip"></div>
+          </div>
+
+          <div class="geo-legend">
+            <span class="legend-item"><i class="lg-dot c-blue"></i>科技突破</span>
+            <span class="legend-item"><i class="lg-dot c-red"></i>国际时事</span>
+            <span class="legend-item"><i class="lg-dot c-yellow"></i>全球财经</span>
+            <span class="legend-item"><i class="lg-dot c-green"></i>环境科学</span>
+            <span class="legend-item"><i class="lg-dot c-purple"></i>人文社科</span>
+          </div>
+        </section>
+
+        <section class="panel world-list-panel accent-red">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-blue mono" id="world-count-badge">8</span>
+              <h2 class="panel-title">事件位置与详情汇报（点击直达 2D 定位）</h2>
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btn-open-add-event">+ 录入事件</button>
+          </div>
+
+          <div class="event-spotlight" id="event-spotlight"></div>
+
+          <div class="event-filter-bar">
+            <button type="button" class="ev-cat-chip active" data-ev-cat="all">全部</button>
+            <button type="button" class="ev-cat-chip c-blue" data-ev-cat="tech">科技</button>
+            <button type="button" class="ev-cat-chip c-red" data-ev-cat="geopolitics">时事</button>
+            <button type="button" class="ev-cat-chip c-yellow" data-ev-cat="economy">财经</button>
+            <button type="button" class="ev-cat-chip c-green" data-ev-cat="climate">科学</button>
+            <button type="button" class="ev-cat-chip c-purple" data-ev-cat="culture">人文</button>
+          </div>
+
+          <ul class="event-list" id="world-event-list"></ul>
+        </section>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         VIEW 3: 每日新闻 (Multi-Color 5-Channel News Hub)
+         ===================================================================== -->
+    <div class="page-view hidden" id="view-news">
+      <div class="news-layout">
+        <div class="panel news-toolbar-panel accent-yellow">
+          <div class="news-toolbar-top">
+            <div class="news-channels" role="tablist" aria-label="新闻频道">
+              <button type="button" class="ch-pill active" data-ch="all">全部资讯</button>
+              <button type="button" class="ch-pill ch-blue" data-ch="tech">科技前沿</button>
+              <button type="button" class="ch-pill ch-red" data-ch="world">时事事件</button>
+              <button type="button" class="ch-pill ch-purple" data-ch="culture">人文艺术</button>
+              <button type="button" class="ch-pill ch-yellow" data-ch="finance">商业财经</button>
+              <button type="button" class="ch-pill ch-green" data-ch="life">生活科学</button>
+              <button type="button" class="ch-pill ch-star" data-ch="bookmarked">★ 已收藏</button>
+            </div>
+
+            <div class="news-controls">
+              <input type="search" id="news-search" class="news-search-input" placeholder="搜索标题或关键词..." aria-label="搜索新闻">
+              <button type="button" class="btn-secondary btn-sm" id="btn-refresh-news" title="尝试拉取免 Key 实时科技资讯源">↻ 刷新实时源</button>
+              <button type="button" class="btn-primary btn-sm" id="btn-open-add-news">+ 手动收录</button>
+            </div>
+          </div>
+          <div class="news-status-bar">
+            <span id="news-status-text">加载中...</span>
+          </div>
+        </div>
+
+        <div class="news-grid" id="news-grid"></div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         VIEW 4: 老黄历（含逐时/十二时辰宜忌） & 历史上的今天
+         ===================================================================== -->
+    <div class="page-view hidden" id="view-almanac">
+      <div class="almanac-layout-v2">
+        <!-- Left Column: Full Traditional Old Almanac -->
+        <section class="panel almanac-card accent-red" aria-label="传统老黄历">
+          <div class="almanac-hero">
+            <div class="almanac-hero-left">
+              <div class="almanac-ym mono" id="alm-ym">2026年11月</div>
+              <div class="almanac-day-big mono" id="alm-day">27</div>
+              <div class="almanac-week" id="alm-week">星期五 · 射手座</div>
+            </div>
+            <div class="almanac-hero-right">
+              <div class="almanac-lunar-row">
+                <div class="almanac-lunar-main" id="alm-lunar-main">农历十月十九</div>
+                <span class="almanac-god-pill" id="alm-duty-god">黄道吉日 · 青龙</span>
+              </div>
+              <div class="almanac-ganzhi" id="alm-ganzhi">丙午年(马) · 己亥月 · 乙巳日</div>
+              <div class="almanac-term-pill" id="alm-term">距「大雪」还有 10 天</div>
+            </div>
+          </div>
+
+          <div class="almanac-body">
+            <div class="yiji-grid">
+              <div class="yiji-box yi-box">
+                <div class="yiji-badge yi-badge">宜</div>
+                <div class="yiji-tags" id="alm-yi"></div>
+              </div>
+              <div class="yiji-box ji-box">
+                <div class="yiji-badge ji-badge">忌</div>
+                <div class="yiji-tags" id="alm-ji"></div>
+              </div>
+            </div>
+
+            <div class="alm-meta-grid">
+              <div class="alm-meta-card"><span class="alm-k">建除十二神</span><strong class="alm-v" id="alm-jianchu">--</strong></div>
+              <div class="alm-meta-card"><span class="alm-k">五行纳音</span><strong class="alm-v" id="alm-nayin">--</strong></div>
+              <div class="alm-meta-card"><span class="alm-k">二十八星宿</span><strong class="alm-v" id="alm-mansion">--</strong></div>
+              <div class="alm-meta-card"><span class="alm-k">今日冲煞</span><strong class="alm-v" id="alm-clash">--</strong></div>
+              <div class="alm-meta-card"><span class="alm-k">吉神方位</span><strong class="alm-v" id="alm-dirs">--</strong></div>
+              <div class="alm-meta-card"><span class="alm-k">胎神占方</span><strong class="alm-v" id="alm-taishen">--</strong></div>
+            </div>
+
+            <div class="alm-gods-row">
+              <div class="alm-god-box god-good">
+                <span class="alm-k">吉神宜趋</span>
+                <strong id="alm-jishen">--</strong>
+              </div>
+              <div class="alm-god-box god-bad">
+                <span class="alm-k">凶神宜忌</span>
+                <strong id="alm-xiongshen">--</strong>
+              </div>
+            </div>
+
+            <div class="alm-pengzu">
+              <span class="alm-k">彭祖百忌</span>
+              <p id="alm-pengzu">--</p>
+            </div>
+
+            <div class="alm-tip-card">
+              <span class="alm-tip-badge">老黄历办公与生活指南</span>
+              <p id="alm-tip">--</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column: Top Hourly / 12-Shichen Yi-Ji + Bottom On This Day -->
+        <div class="almanac-right-col">
+          <!-- Hourly / Shichen Auspicious Schedule -->
+          <section class="panel hourly-panel accent-yellow" aria-label="每小时宜忌与十二时辰">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-badge badge-yellow mono">24H</span>
+                <h2 class="panel-title">每小时宜 / 忌（老黄历十二时辰）</h2>
+              </div>
+              <div class="hourly-switch" role="tablist" aria-label="时辰展示粒度">
+                <button type="button" class="hourly-tab active" data-hmode="24h" role="tab" aria-selected="true">24 小时逐时</button>
+                <button type="button" class="hourly-tab" data-hmode="shichen" role="tab" aria-selected="false">十二时辰 (2h)</button>
+              </div>
+            </div>
+
+            <div class="hourly-grid" id="hourly-grid"></div>
+          </section>
+
+          <!-- On This Day Timeline -->
+          <section class="panel history-card accent-green" aria-label="历史上的今天">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-badge badge-green mono" id="history-mmdd-badge">11-27</span>
+                <h2 class="panel-title">历史上的今天</h2>
+                <span class="history-source-tag" id="history-source-tag">本地精选库</span>
+              </div>
+
+              <div class="history-controls">
+                <div class="filter-tabs" role="tablist" aria-label="历史分类">
+                  <button type="button" class="hist-tab active" data-hcat="all">全部</button>
+                  <button type="button" class="hist-tab" data-hcat="tech">科技</button>
+                  <button type="button" class="hist-tab" data-hcat="history">历史</button>
+                  <button type="button" class="hist-tab" data-hcat="culture">人文</button>
+                </div>
+                <button type="button" class="btn-secondary btn-sm" id="btn-sync-history">↻ 联网同步</button>
+              </div>
+            </div>
+
+            <div class="history-timeline" id="history-timeline"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <!-- Mobile Fixed Bottom Navigation Bar (Visible <= 860px) -->
+    <nav class="mobile-bottom-nav" role="tablist" aria-label="移动端底部导航">
+      <button type="button" class="mob-tab mob-cover active" data-view="cover">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
+        <span>封面</span>
+      </button>
+      <button type="button" class="mob-tab mob-blue" data-view="workspace">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>
+        <span>工作台</span>
+      </button>
+      <button type="button" class="mob-tab mob-red" data-view="world">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="3" y1="12" x2="21" y2="12"></line><path d="M12 3a14.5 14.5 0 0 1 0 18 14.5 14.5 0 0 1 0-18"></path></svg>
+        <span>地球</span>
+      </button>
+      <button type="button" class="mob-tab mob-yellow" data-view="news">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"></path><line x1="10" y1="7" x2="18" y2="7"></line><line x1="10" y1="12" x2="18" y2="12"></line><line x1="10" y1="17" x2="15" y2="17"></line></svg>
+        <span>新闻</span>
+      </button>
+      <button type="button" class="mob-tab mob-green" data-view="almanac">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+        <span>黄历</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Fullscreen Focus HUD Overlay -->
+  <div class="hud-overlay hidden" id="hud-overlay" role="dialog" aria-modal="true" aria-label="全屏专注 HUD">
+    <div class="hud-top">
+      <div class="hud-tag mono">
+        <span class="g-dots"><i class="dot-b"></i><i class="dot-r"></i><i class="dot-y"></i><i class="dot-g"></i></span>
+        <span>AETHER // FOCUS HUD MODE</span>
+      </div>
+      <button type="button" class="btn-secondary btn-sm" id="btn-exit-hud">退出 HUD (Esc)</button>
+    </div>
+
+    <div class="hud-center">
+      <div class="hud-dial-stage">
+        <svg class="dial-svg hud-dial-svg" viewBox="0 0 260 260" aria-hidden="true">
+          <g class="dial-ticks" id="hud-dial-ticks"></g>
+          <circle class="dial-scanner" cx="130" cy="130" r="118" fill="none" stroke-dasharray="32 336"></circle>
+          <circle class="dial-track" cx="130" cy="130" r="96" fill="none"></circle>
+          <circle class="dial-progress" id="hud-dial-progress" cx="130" cy="130" r="96" fill="none"></circle>
+          <circle class="dial-inner-ring" cx="130" cy="130" r="82" fill="none"></circle>
+        </svg>
+        <div class="dial-readout hud-readout">
+          <span class="dial-status mono" id="hud-status-badge">FOCUS</span>
+          <div class="dial-time hud-time mono" id="hud-timer-display">25:00</div>
+          <span class="dial-meta mono" id="hud-cycle-info">CYCLE #01</span>
+        </div>
+      </div>
+
+      <div class="hud-target">
+        <span class="hud-target-label mono">LOCKED TARGET</span>
+        <h2 class="hud-target-title" id="hud-target-title">自由专注时段</h2>
+        <div class="locked-target-pips hud-pips" id="hud-target-pips"></div>
+      </div>
+
+      <div class="hud-controls">
+        <button type="button" class="btn-primary btn-hud-toggle" id="btn-hud-toggle">启动专注</button>
+        <button type="button" class="btn-secondary" id="btn-hud-reset">重置</button>
+        <button type="button" class="btn-secondary" id="btn-hud-skip">下一阶段</button>
+      </div>
+
+      <div class="hud-sound-strip">
+        <span class="mono">AUDIO:</span>
+        <button type="button" class="sound-pill" data-sound="off">静音</button>
+        <button type="button" class="sound-pill" data-sound="rain">静谧雨声</button>
+        <button type="button" class="sound-pill" data-sound="white">柔和白噪</button>
+        <button type="button" class="sound-pill" data-sound="drone">深空低频</button>
+      </div>
+    </div>
+
+    <div class="hud-footer mono">
+      <span>SPACE 启停</span><span>·</span><span>R 重置</span><span>·</span><span>ESC 返回</span>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <dialog class="cockpit-dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-shell">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-blue mono">SETTINGS</span>
+          <h3 id="settings-title">系统参数与数据备份</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-settings" aria-label="关闭设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <div class="dialog-body">
+        <section class="cfg-section cfg-sync-section">
+          <h4>☁ 跨端云同步（Cloudflare Pages + KV）</h4>
+          <p class="cfg-desc" id="sync-status-desc">在 Cloudflare Pages 绑定 AETHER_KV 与 SYNC_PASSPHRASE 后，输入口令即可在手机与电脑间实时同步所有待办、番茄与复盘。</p>
+          <div class="cfg-sync-row">
+            <input type="password" id="cfg-sync-pass" class="sync-pass-input" placeholder="输入你在 Cloudflare 设置的同步口令..." autocomplete="current-password">
+            <button type="button" class="btn-primary btn-sm" id="btn-sync-connect">连接并同步</button>
+          </div>
+          <div class="cfg-inline-actions" style="margin-top:8px">
+            <button type="button" class="btn-secondary btn-xs" id="btn-sync-pull">↓ 拉取云端</button>
+            <button type="button" class="btn-secondary btn-xs" id="btn-sync-push">↑ 立即上传</button>
+            <button type="button" class="btn-ghost btn-xs" id="btn-sync-disconnect">断开云同步</button>
+          </div>
+        </section>
+
+        <section class="cfg-section">
+          <h4>番茄钟时长参数（分钟）</h4>
+          <div class="cfg-grid-3">
+            <label class="cfg-input-group"><span>专注时长</span><input type="number" id="cfg-focus-min" min="1" max="120" value="25"></label>
+            <label class="cfg-input-group"><span>短休时长</span><input type="number" id="cfg-short-min" min="1" max="30" value="5"></label>
+            <label class="cfg-input-group"><span>长休时长</span><input type="number" id="cfg-long-min" min="1" max="60" value="15"></label>
+          </div>
+          <div class="cfg-checks">
+            <label class="cfg-checkbox"><input type="checkbox" id="cfg-auto-start-break"><span>专注结束后自动开始休息倒计时</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" id="cfg-sound-chime" checked><span>阶段完成时播放提示音</span></label>
+          </div>
+          <div class="cfg-inline-actions">
+            <button type="button" class="btn-primary btn-sm" id="btn-save-settings">保存计时参数</button>
+            <button type="button" class="btn-secondary btn-sm" id="btn-test-chime">试听提示音</button>
+          </div>
+        </section>
+
+        <section class="cfg-section">
+          <h4>本地数据备份与迁移（纯离线 JSON）</h4>
+          <p class="cfg-desc">所有待办、复盘、收藏资讯与全球事件均保存在本地浏览器存储中，支持随时导出/恢复。</p>
+          <div class="cfg-inline-actions">
+            <button type="button" class="btn-secondary btn-sm" id="btn-export-json">导出全量 JSON 备份</button>
+            <label class="btn-secondary btn-sm file-trigger">
+              <span>导入 JSON 恢复</span>
+              <input type="file" id="input-import-json" accept=".json,application/json" hidden>
+            </label>
+            <button type="button" class="btn-secondary btn-sm" id="btn-load-demo">重置演示数据</button>
+          </div>
+        </section>
+
+        <section class="cfg-section">
+          <h4>键盘快捷键</h4>
+          <div class="shortcut-list mono">
+            <div><kbd>0</kbd> <span>返回总览大封面</span></div>
+            <div><kbd>1-4</kbd> <span>切换四大二级页面</span></div>
+            <div><kbd>Space</kbd> <span>启停番茄钟</span></div>
+            <div><kbd>F</kbd> <span>全屏专注 HUD</span></div>
+            <div><kbd>R</kbd> <span>重置倒计时</span></div>
+            <div><kbd>Esc</kbd> <span>退出 HUD / 返回封面</span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Add Global Event Modal -->
+  <dialog class="cockpit-dialog" id="add-event-dialog" aria-labelledby="add-event-title">
+    <form class="dialog-shell" id="form-add-event">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-red mono">GEO EVENT</span>
+          <h3 id="add-event-title">录入全球重大事件</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-add-event" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <label class="cfg-input-group"><span>事件标题 *</span><input type="text" id="ev-in-title" required maxlength="80" placeholder="输入重大事件标题..."></label>
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group"><span>快速选择城市坐标</span><select id="ev-in-preset"></select></label>
+          <label class="cfg-input-group">
+            <span>事件分类</span>
+            <select id="ev-in-cat">
+              <option value="tech">科技突破（蓝）</option>
+              <option value="geopolitics">国际时事（红）</option>
+              <option value="economy">全球财经（黄）</option>
+              <option value="climate">环境科学（绿）</option>
+              <option value="culture">人文社科（紫）</option>
+            </select>
+          </label>
+        </div>
+        <div class="cfg-grid-3">
+          <label class="cfg-input-group"><span>地点名称 *</span><input type="text" id="ev-in-loc" required value="中国 · 北京"></label>
+          <label class="cfg-input-group"><span>纬度 Lat</span><input type="number" id="ev-in-lat" step="0.01" min="-85" max="85" value="39.90"></label>
+          <label class="cfg-input-group"><span>经度 Lng</span><input type="number" id="ev-in-lng" step="0.01" min="-180" max="180" value="116.40"></label>
+        </div>
+        <label class="cfg-input-group"><span>事件描述与影响分析 *</span><textarea id="ev-in-summary" rows="3" required placeholder="简述核心进展、影响范围及值得关注的要点..."></textarea></label>
+        <div class="cfg-inline-actions">
+          <button type="submit" class="btn-primary btn-sm">添加到地球与 2D 平面地图</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-cancel-add-event">取消</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add Daily News Modal -->
+  <dialog class="cockpit-dialog" id="add-news-dialog" aria-labelledby="add-news-title">
+    <form class="dialog-shell" id="form-add-news">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-yellow mono">NEWS</span>
+          <h3 id="add-news-title">手动收录每日资讯</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-add-news" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <label class="cfg-input-group"><span>新闻标题 *</span><input type="text" id="nw-in-title" required maxlength="100" placeholder="输入资讯标题..."></label>
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group">
+            <span>所属频道</span>
+            <select id="nw-in-ch">
+              <option value="tech">科技前沿（蓝）</option>
+              <option value="world">时事事件（红）</option>
+              <option value="culture">人文艺术（紫）</option>
+              <option value="finance">商业财经（黄）</option>
+              <option value="life">生活科学（绿）</option>
+            </select>
+          </label>
+          <label class="cfg-input-group"><span>来源媒体</span><input type="text" id="nw-in-source" value="手动收录"></label>
+        </div>
+        <label class="cfg-input-group"><span>摘要内容 *</span><textarea id="nw-in-summary" rows="3" required placeholder="摘录核心观点或事件概要..."></textarea></label>
+        <label class="cfg-input-group"><span>原文链接（可选）</span><input type="url" id="nw-in-url" placeholder="https://..."></label>
+        <div class="cfg-inline-actions">
+          <button type="submit" class="btn-primary btn-sm">收录到每日新闻</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-cancel-add-news">取消</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script defer src="js/almanac.js"></script>
+  <script defer src="js/world.js"></script>
+  <script defer src="js/news.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/sync.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/markdown.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
