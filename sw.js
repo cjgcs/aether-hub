@@ -3,7 +3,7 @@
    Always revalidates shell assets with { cache: 'no-cache' } so updates take effect immediately.
    ========================================================================== */
 
-const CACHE_NAME = 'aether-hub-shell-v5';
+const CACHE_NAME = 'aether-hub-shell-v6';
 const SHELL_ASSETS = [
   '/',
   '/index.html',

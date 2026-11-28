@@ -66,7 +66,7 @@
       includeYaml: true,
       includeBriefing: true,
       ambientVolume: 35,
-      notifyEmail: '',
+      notifyEmail: 'q13732354249@gmail.com',
       autoSync5s: true
     };
   }
@@ -227,6 +227,9 @@
   function hydrateStore(parsed) {
     parsed.version = 2;
     parsed.settings = Object.assign(defaultSettings(), parsed.settings || {});
+    if (!parsed.settings.notifyEmail) {
+      parsed.settings.notifyEmail = 'q13732354249@gmail.com';
+    }
     if (!Array.isArray(parsed.news) || parsed.news.length === 0) {
       parsed.news = defaultNewsList();
     }

@@ -77,7 +77,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', message: '请求体过大' }, 413);
     }
     const body = JSON.parse(raw);
-    const to = String(body.to || '').trim();
+    const to = String(body.to || env.DEFAULT_NOTIFY_EMAIL || 'q13732354249@gmail.com').trim();
     const title = String(body.title || '待办提醒').trim();
     const dueDate = String(body.dueDate || '').trim();
     const dueTime = String(body.dueTime || '').trim();
