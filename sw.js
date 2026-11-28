@@ -3,7 +3,7 @@
    Caches static shell for instant mobile launch; never intercepts /api/sync.
    ========================================================================== */
 
-const CACHE_NAME = 'aether-hub-shell-v2';
+const CACHE_NAME = 'aether-hub-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
   '/js/almanac.js',
   '/js/world.js',
   '/js/news.js',
+  '/js/food.js',
   '/js/storage.js',
   '/js/sync.js',
   '/js/audio.js',

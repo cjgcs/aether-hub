@@ -15,6 +15,7 @@
   var Almanac = window.Aether.Almanac;
   var World = window.Aether.World;
   var News = window.Aether.News;
+  var Food = window.Aether.Food;
 
   var DIAL_RADIUS = 96;
   var DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
@@ -48,6 +49,16 @@
   var historyCatFilter = 'all';
   var historyItems = [];
   var historySource = 'offline';
+
+  // Food ("今日吃什么") UI State
+  var foodWheel = null;
+  var foodMealMode = 'auto'; // 'auto' | 'breakfast' | 'lunch' | 'dinner' | 'all'
+  var foodTagFilter = 'all';
+  var foodSearch = '';
+  var foodShowBlocked = false;
+  var foodPickedDish = null;
+  var coverFoodPick = null;
+  var lastSlotKey = '';
 
   // Timer State
   var timer = {
@@ -110,6 +121,17 @@
     dom.coverHourDetail = $('cover-hour-detail');
     dom.coverHistMmdd = $('cover-hist-mmdd');
     dom.coverHistList = $('cover-hist-list');
+    dom.navFoodLabel = $('nav-food-label');
+    dom.coverFoodHeading = $('cover-food-heading');
+    dom.coverFoodSlotBadge = $('cover-food-slot-badge');
+    dom.coverFoodRange = $('cover-food-range');
+    dom.coverFoodName = $('cover-food-name');
+    dom.coverFoodNote = $('cover-food-note');
+    dom.btnCoverFoodRoll = $('btn-cover-food-roll');
+    dom.btnCoverFoodEat = $('btn-cover-food-eat');
+    dom.coverMealB = $('cover-meal-b');
+    dom.coverMealL = $('cover-meal-l');
+    dom.coverMealD = $('cover-meal-d');
 
     // View 1: Workspace
     dom.kpiFocusMins = $('kpi-focus-mins');
@@ -234,6 +256,36 @@
     dom.btnSyncHistory = $('btn-sync-history');
     dom.historyTimeline = $('history-timeline');
 
+    // View 5: Food ("今日吃什么")
+    dom.foodPageTitle = $('food-page-title');
+    dom.foodAutoTag = $('food-auto-tag');
+    dom.foodWheelCanvas = $('food-wheel-canvas');
+    dom.btnFoodSpin = $('btn-food-spin');
+    dom.btnFoodShuffle = $('btn-food-shuffle');
+    dom.foodResBadge = $('food-res-badge');
+    dom.foodResTags = $('food-res-tags');
+    dom.foodResName = $('food-res-name');
+    dom.foodResNote = $('food-res-note');
+    dom.foodResBtns = $('food-res-btns');
+    dom.btnFoodConfirm = $('btn-food-confirm');
+    dom.btnFoodRespin = $('btn-food-respin');
+    dom.btnFoodBlock = $('btn-food-block');
+    dom.foodCountBadge = $('food-count-badge');
+    dom.btnOpenAddFood = $('btn-open-add-food');
+    dom.mealLogBreakfast = $('meal-log-breakfast');
+    dom.mealLogLunch = $('meal-log-lunch');
+    dom.mealLogDinner = $('meal-log-dinner');
+    dom.foodSearch = $('food-search');
+    dom.toggleShowBlocked = $('toggle-show-blocked');
+    dom.foodBlockedCount = $('food-blocked-count');
+    dom.foodDishList = $('food-dish-list');
+    dom.addFoodDialog = $('add-food-dialog');
+    dom.formAddFood = $('form-add-food');
+    dom.btnCloseAddFood = $('btn-close-add-food');
+    dom.btnCancelAddFood = $('btn-cancel-add-food');
+    dom.fdInName = $('fd-in-name');
+    dom.fdInNote = $('fd-in-note');
+
     // HUD & Settings
     dom.hudOverlay = $('hud-overlay');
     dom.btnExitHud = $('btn-exit-hud');
@@ -307,7 +359,7 @@
   }
 
   function switchView(viewName) {
-    var valid = ['cover', 'workspace', 'world', 'news', 'almanac'];
+    var valid = ['cover', 'workspace', 'world', 'news', 'almanac', 'food'];
     if (valid.indexOf(viewName) === -1) viewName = 'cover';
     activeView = viewName;
 
@@ -334,6 +386,7 @@
     else if (viewName === 'world') renderWorldView();
     else if (viewName === 'news') renderNewsView();
     else if (viewName === 'almanac') renderAlmanacView();
+    else if (viewName === 'food') renderFoodView(true);
 
     renderMiniPomoPill();
   }
@@ -656,6 +709,40 @@
         '<div class="cover-hist-title">' + Markdown.escapeHtml(item.title) + '</div>';
       dom.coverHistList.appendChild(li);
     });
+
+    renderCoverFoodCard();
+  }
+
+  function renderCoverFoodCard() {
+    if (!Food) return;
+    var slot = Food.getCurrentSlot();
+    lastSlotKey = slot.key;
+
+    if (dom.navFoodLabel) dom.navFoodLabel.textContent = slot.title;
+    if (dom.coverFoodHeading) dom.coverFoodHeading.textContent = slot.title;
+    if (dom.coverFoodSlotBadge) dom.coverFoodSlotBadge.textContent = slot.label;
+    if (dom.coverFoodRange) dom.coverFoodRange.textContent = slot.range;
+
+    var meals = currentDay().meals || {};
+    dom.coverMealB.textContent = (meals.breakfast && meals.breakfast.name) ? meals.breakfast.name : '未记录';
+    dom.coverMealL.textContent = (meals.lunch && meals.lunch.name) ? meals.lunch.name : '未记录';
+    dom.coverMealD.textContent = (meals.dinner && meals.dinner.name) ? meals.dinner.name : '未记录';
+
+    if (coverFoodPick) {
+      dom.coverFoodName.textContent = coverFoodPick.name;
+      dom.coverFoodNote.textContent = coverFoodPick.note || '随机灵感推荐 · 点击「就吃这个」打卡';
+      dom.btnCoverFoodEat.classList.remove('hidden');
+    } else {
+      var currentMealRecord = meals[slot.targetMeal];
+      if (currentMealRecord && currentMealRecord.name) {
+        dom.coverFoodName.textContent = '已选：' + currentMealRecord.name;
+        dom.coverFoodNote.textContent = '本时段已打卡 · 也可继续摇签或进转盘换口味';
+      } else {
+        dom.coverFoodName.textContent = '点下方摇一摇，马上决定' + slot.title;
+        dom.coverFoodNote.textContent = '自动避开近 3 天刚吃过的菜品，防连吃不腻';
+      }
+      dom.btnCoverFoodEat.classList.add('hidden');
+    }
   }
 
   /* ========================================================================
@@ -1248,6 +1335,197 @@
     if (activeView === 'world') renderWorldView();
     if (activeView === 'news') renderNewsView();
     if (activeView === 'almanac') renderAlmanacView();
+    if (activeView === 'food') renderFoodView(false);
+    if (Food) {
+      var curSlot = Food.getCurrentSlot();
+      if (dom.navFoodLabel) dom.navFoodLabel.textContent = curSlot.title;
+    }
+  }
+
+  /* ========================================================================
+     VIEW 5: "今日吃什么" Wheel, Time Slots, 3-Meal Check-In & Private Menu
+     ======================================================================== */
+
+  function getActiveFoodContext() {
+    var slot = Food.getCurrentSlot();
+    if (foodMealMode === 'auto') {
+      return {
+        mealKey: slot.key,
+        title: slot.title,
+        autoText: '当前自动时段：' + slot.label + '（' + slot.range + '）',
+        targetMeal: slot.targetMeal
+      };
+    }
+    var titles = { breakfast: '早上吃什么', lunch: '中午吃什么', dinner: '晚上吃什么', all: '今天吃什么' };
+    return {
+      mealKey: foodMealMode,
+      title: titles[foodMealMode] || '今天吃什么',
+      autoText: '手动切换餐段：' + (Food.MEAL_LABELS[foodMealMode] || '全天'),
+      targetMeal: foodMealMode === 'all' ? slot.targetMeal : foodMealMode
+    };
+  }
+
+  function recordMeal(dish, mealKeyOverride) {
+    if (!dish) return;
+    var ctx = getActiveFoodContext();
+    var slotKey = mealKeyOverride || ctx.targetMeal || 'lunch';
+    var day = currentDay();
+    if (!day.meals) day.meals = { breakfast: null, lunch: null, dinner: null };
+    day.meals[slotKey] = { name: dish.name, id: dish.id, at: formatHHMM(new Date()) };
+    persist();
+    renderFoodView(false);
+    renderCoverFoodCard();
+    renderMarkdown();
+    var cnSlot = slotKey === 'breakfast' ? '早餐' : (slotKey === 'lunch' ? '午餐' : '晚餐');
+    showToast('已打卡今日' + cnSlot + '：' + dish.name, 'success');
+  }
+
+  function renderFoodResult(dish) {
+    foodPickedDish = dish;
+    if (!dish) {
+      dom.foodResBadge.textContent = '今日推荐';
+      dom.foodResTags.innerHTML = '';
+      dom.foodResName.textContent = '点击转盘中心 GO 或「启动转盘」帮你决定！';
+      dom.foodResNote.textContent = '系统会自动降低近 3 天已吃过菜品的权重，防连吃不腻。';
+      dom.foodResBtns.classList.add('hidden');
+      return;
+    }
+    var ctx = getActiveFoodContext();
+    var targetLabel = ctx.targetMeal === 'breakfast' ? '早餐' : (ctx.targetMeal === 'lunch' ? '午餐' : '晚餐');
+    dom.foodResBadge.textContent = '天选' + targetLabel;
+    dom.foodResTags.innerHTML = (dish.tags || []).map(function (t) {
+      var lbl = (Food.SCENE_TAGS[t] && Food.SCENE_TAGS[t].label) || t;
+      return '<span class="food-mini-tag">' + Markdown.escapeHtml(lbl) + '</span>';
+    }).join('');
+    dom.foodResName.textContent = dish.name;
+    dom.foodResNote.textContent = dish.note || '今天就吃这顿，开心最重要！';
+    dom.btnFoodConfirm.textContent = '✓ 就吃这个！（记入今日' + targetLabel + '）';
+    dom.foodResBtns.classList.remove('hidden');
+  }
+
+  function refreshFoodWheel(reshuffle) {
+    if (!Food || !foodWheel) return;
+    var ctx = getActiveFoodContext();
+    var candidates = Food.getFilteredDishes(store.food, ctx.mealKey, foodTagFilter, '', false);
+    var recent = Food.getRecentEatenNames(store, Storage.todayKey());
+    if (reshuffle || !foodWheel.getSlices().length) {
+      var slices = Food.sampleWheelSlices(candidates, recent, 10);
+      foodWheel.setSlices(slices);
+    } else {
+      foodWheel.draw();
+    }
+  }
+
+  function renderFoodView(reshuffleWheel) {
+    if (!Food) return;
+    var ctx = getActiveFoodContext();
+    dom.foodPageTitle.textContent = ctx.title;
+    dom.foodAutoTag.textContent = ctx.autoText;
+
+    document.querySelectorAll('.meal-tab').forEach(function (b) {
+      var act = b.dataset.meal === foodMealMode;
+      b.classList.toggle('active', act);
+      b.setAttribute('aria-selected', String(act));
+    });
+    document.querySelectorAll('.food-tag-pill').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.ftag === foodTagFilter);
+    });
+
+    // Today's 3 Meals Log
+    var meals = currentDay().meals || {};
+    [['breakfast', dom.mealLogBreakfast], ['lunch', dom.mealLogLunch], ['dinner', dom.mealLogDinner]].forEach(function (pair) {
+      var key = pair[0], el = pair[1];
+      var rec = meals[key];
+      var clrBtn = document.querySelector('[data-clear-meal="' + key + '"]');
+      if (rec && rec.name) {
+        el.textContent = rec.name;
+        el.classList.remove('empty');
+        if (clrBtn) clrBtn.classList.remove('hidden');
+      } else {
+        el.textContent = '未记录';
+        el.classList.add('empty');
+        if (clrBtn) clrBtn.classList.add('hidden');
+      }
+    });
+
+    // Dish Library
+    var blockedSet = {};
+    (store.food.blockedIds || []).forEach(function (id) { blockedSet[id] = true; });
+    dom.foodBlockedCount.textContent = String((store.food.blockedIds || []).length);
+
+    var list = Food.getFilteredDishes(store.food, ctx.mealKey, foodTagFilter, foodSearch, foodShowBlocked);
+    var recentMap = Food.getRecentEatenNames(store, Storage.todayKey());
+    dom.foodCountBadge.textContent = String(list.length);
+
+    dom.foodDishList.innerHTML = '';
+    if (!list.length) {
+      dom.foodDishList.innerHTML = '<li class="todo-empty"><span class="mono">NO DISHES</span>当前筛选下暂无菜品，可切换标签或点击「+ 添加私房菜」</li>';
+    } else {
+      list.forEach(function (dish) {
+        var isBlocked = Boolean(blockedSet[dish.id]);
+        var isRecent = Boolean(recentMap[dish.name]);
+        var li = document.createElement('li');
+        li.className = 'dish-row' + (isRecent ? ' recent' : '') + (isBlocked ? ' blocked' : '');
+
+        var badges = '';
+        if (dish.custom) badges += '<span class="dish-badge custom">私房</span>';
+        if (isRecent) badges += '<span class="dish-badge recent">近3日吃过</span>';
+        (dish.tags || []).slice(0, 2).forEach(function (t) {
+          var lbl = Food.SCENE_TAGS[t] ? Food.SCENE_TAGS[t].label : t;
+          badges += '<span class="food-mini-tag">' + Markdown.escapeHtml(lbl) + '</span>';
+        });
+
+        li.innerHTML =
+          '<div class="dish-info">' +
+            '<div class="dish-name-row"><span class="dish-name">' + Markdown.escapeHtml(dish.name) + '</span>' + badges + '</div>' +
+            '<div class="dish-note">' + Markdown.escapeHtml(dish.note || '') + '</div>' +
+          '</div>' +
+          '<div class="dish-actions">' +
+            (isBlocked
+              ? '<button type="button" class="btn-secondary btn-xs" data-act="unblock">恢复</button>'
+              : '<button type="button" class="btn-blue-soft btn-xs" data-act="eat">就吃这个</button><button type="button" class="btn-ghost btn-xs" data-act="block" title="屏蔽忌口">屏蔽</button>') +
+            (dish.custom ? '<button type="button" class="btn-ghost btn-xs" data-act="del" title="删除私房菜">删</button>' : '') +
+          '</div>';
+
+        var eatBtn = li.querySelector('[data-act="eat"]');
+        if (eatBtn) eatBtn.addEventListener('click', function () { recordMeal(dish); renderFoodResult(dish); });
+
+        var blockBtn = li.querySelector('[data-act="block"]');
+        if (blockBtn) blockBtn.addEventListener('click', function () {
+          if (store.food.blockedIds.indexOf(dish.id) === -1) store.food.blockedIds.push(dish.id);
+          persist(); renderFoodView(true); showToast('已屏蔽忌口：' + dish.name);
+        });
+
+        var unblockBtn = li.querySelector('[data-act="unblock"]');
+        if (unblockBtn) unblockBtn.addEventListener('click', function () {
+          store.food.blockedIds = store.food.blockedIds.filter(function (id) { return id !== dish.id; });
+          persist(); renderFoodView(true); showToast('已恢复菜品：' + dish.name, 'success');
+        });
+
+        var delBtn = li.querySelector('[data-act="del"]');
+        if (delBtn) delBtn.addEventListener('click', function () {
+          store.food.customDishes = store.food.customDishes.filter(function (d) { return d.id !== dish.id; });
+          persist(); renderFoodView(true); showToast('已删除私房菜');
+        });
+
+        dom.foodDishList.appendChild(li);
+      });
+    }
+
+    refreshFoodWheel(reshuffleWheel);
+  }
+
+  function initFoodModule() {
+    if (!Food || !dom.foodWheelCanvas) return;
+    foodWheel = Food.createWheel(dom.foodWheelCanvas, function (winner) {
+      if (store.settings.soundChime) AudioEngine.playChime('breakDone');
+      renderFoodResult(winner);
+      showToast('转盘选中：' + winner.name, 'success');
+    });
+    foodWheel.onCanvasClick(function () {
+      var recent = Food.getRecentEatenNames(store, Storage.todayKey());
+      foodWheel.spin(recent);
+    });
   }
 
   function copyMarkdown() {
@@ -1287,6 +1565,16 @@
     function tick() {
       var now = new Date();
       dom.kpiClock.textContent = Storage.pad2(now.getHours()) + ':' + Storage.pad2(now.getMinutes()) + ':' + Storage.pad2(now.getSeconds());
+      if (Food) {
+        var slot = Food.getCurrentSlot(now);
+        if (slot.key !== lastSlotKey) {
+          lastSlotKey = slot.key;
+          coverFoodPick = null;
+          if (dom.navFoodLabel) dom.navFoodLabel.textContent = slot.title;
+          if (activeView === 'cover') renderCoverFoodCard();
+          if (activeView === 'food' && foodMealMode === 'auto') renderFoodView(true);
+        }
+      }
     }
     tick();
     setInterval(tick, 1000);
@@ -1330,6 +1618,31 @@
       toggleTimer();
     });
 
+    // Inline Cover "今日吃什么" Quick-Roll & Quick-Eat (don't navigate away)
+    dom.btnCoverFoodRoll.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (!Food) return;
+      var slot = Food.getCurrentSlot();
+      var candidates = Food.getFilteredDishes(store.food, slot.key, 'all', '', false);
+      if (!candidates.length) candidates = Food.getFilteredDishes(store.food, 'all', 'all', '', false);
+      var recent = Food.getRecentEatenNames(store, Storage.todayKey());
+      // Avoid picking exact same suggestion twice in a row if pool > 1
+      var pool = (coverFoodPick && candidates.length > 1)
+        ? candidates.filter(function (c) { return c.id !== coverFoodPick.id; })
+        : candidates;
+      coverFoodPick = Food.pickWeightedDish(pool, recent);
+      renderCoverFoodCard();
+      if (store.settings.soundChime) AudioEngine.playChime('breakDone');
+    });
+
+    dom.btnCoverFoodEat.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (!coverFoodPick) return;
+      recordMeal(coverFoodPick, Food.getCurrentSlot().targetMeal);
+      coverFoodPick = null;
+      renderCoverFoodCard();
+    });
+
     dom.miniPomoPill.addEventListener('click', function () {
       if (activeView !== 'workspace') switchView('workspace');
       else toggleTimer();
@@ -1340,6 +1653,7 @@
       applyTheme(next); persist();
       if (activeView === 'world') renderWorldView();
       if (activeView === 'cover') renderCoverView();
+      if (activeView === 'food' && foodWheel) foodWheel.draw();
       showToast(next === 'dark' ? '已切换为谷歌暗夜多彩模式' : '已切换为谷歌亮彩白昼模式');
     });
 
@@ -1350,7 +1664,7 @@
     dom.btnJumpToday.addEventListener('click', function () { selectDate(Storage.todayKey()); });
 
     dom.btnClearDemo.addEventListener('click', function () {
-      store = Storage.createEmptyStore(store.settings, store.news, store.worldEvents);
+      store = Storage.createEmptyStore(store.settings, store.news, store.worldEvents, store.food);
       persist(); selectedDate = Storage.todayKey(); resetTimer(); renderAll();
       showToast('已清空示例待办与复盘，开始你的真实记录！', 'success');
     });
@@ -1515,6 +1829,87 @@
       });
     });
     dom.btnSyncHistory.addEventListener('click', function () { loadHistoryForDate(selectedDate, true); });
+
+    // Food ("今日吃什么") Secondary View Events
+    document.querySelectorAll('.meal-tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        foodMealMode = b.dataset.meal;
+        renderFoodView(true);
+      });
+    });
+    document.querySelectorAll('.food-tag-pill').forEach(function (b) {
+      b.addEventListener('click', function () {
+        foodTagFilter = b.dataset.ftag;
+        renderFoodView(true);
+      });
+    });
+    dom.btnFoodSpin.addEventListener('click', function () {
+      if (!foodWheel) return;
+      foodWheel.spin(Food.getRecentEatenNames(store, Storage.todayKey()));
+    });
+    dom.btnFoodShuffle.addEventListener('click', function () {
+      refreshFoodWheel(true);
+      showToast('已刷新转盘候选菜品');
+    });
+    dom.btnFoodConfirm.addEventListener('click', function () {
+      if (foodPickedDish) recordMeal(foodPickedDish);
+    });
+    dom.btnFoodRespin.addEventListener('click', function () {
+      if (foodWheel) foodWheel.spin(Food.getRecentEatenNames(store, Storage.todayKey()));
+    });
+    dom.btnFoodBlock.addEventListener('click', function () {
+      if (!foodPickedDish) return;
+      if (store.food.blockedIds.indexOf(foodPickedDish.id) === -1) store.food.blockedIds.push(foodPickedDish.id);
+      var name = foodPickedDish.name;
+      foodPickedDish = null;
+      persist();
+      renderFoodResult(null);
+      renderFoodView(true);
+      showToast('已屏蔽忌口：' + name);
+    });
+    document.querySelectorAll('[data-clear-meal]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.dataset.clearMeal;
+        var day = currentDay();
+        if (day.meals) day.meals[key] = null;
+        persist();
+        renderFoodView(false);
+        renderCoverFoodCard();
+        renderMarkdown();
+      });
+    });
+    dom.foodSearch.addEventListener('input', function (e) { foodSearch = e.target.value; renderFoodView(false); });
+    dom.toggleShowBlocked.addEventListener('change', function (e) { foodShowBlocked = e.target.checked; renderFoodView(false); });
+
+    dom.btnOpenAddFood.addEventListener('click', function () { dom.addFoodDialog.showModal(); });
+    dom.btnCloseAddFood.addEventListener('click', function () { dom.addFoodDialog.close(); });
+    dom.btnCancelAddFood.addEventListener('click', function () { dom.addFoodDialog.close(); });
+    dom.addFoodDialog.addEventListener('click', function (e) { if (e.target === dom.addFoodDialog) dom.addFoodDialog.close(); });
+    dom.formAddFood.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var name = dom.fdInName.value.trim();
+      if (!name) return;
+      var meals = [];
+      dom.formAddFood.querySelectorAll('input[name="fd-meal"]:checked').forEach(function (c) { meals.push(c.value); });
+      if (!meals.length) meals = ['lunch', 'dinner'];
+      var tags = [];
+      dom.formAddFood.querySelectorAll('input[name="fd-tag"]:checked').forEach(function (c) { tags.push(c.value); });
+      if (!tags.length) tags = ['takeout'];
+
+      store.food.customDishes.unshift({
+        id: Storage.uid('fd'),
+        name: name,
+        meals: meals,
+        tags: tags,
+        note: dom.fdInNote.value.trim() || '我的私房宝藏菜',
+        custom: true
+      });
+      persist();
+      dom.formAddFood.reset();
+      dom.addFoodDialog.close();
+      renderFoodView(true);
+      showToast('已添加私房菜：' + name, 'success');
+    });
 
     // HUD & Settings
     dom.btnEnterHud.addEventListener('click', function () { dom.hudOverlay.classList.remove('hidden'); });
@@ -1682,12 +2077,12 @@
       var isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (e.key === 'Escape') {
         if (!dom.hudOverlay.classList.contains('hidden')) { dom.hudOverlay.classList.add('hidden'); return; }
-        if (!dom.settingsDialog.open && !dom.addEventDialog.open && !dom.addNewsDialog.open && activeView !== 'cover') {
+        if (!dom.settingsDialog.open && !dom.addEventDialog.open && !dom.addNewsDialog.open && !dom.addFoodDialog.open && activeView !== 'cover') {
           switchView('cover');
         }
         return;
       }
-      if (isTyping || dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open) return;
+      if (isTyping || dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open) return;
       if (e.code === 'Space') { e.preventDefault(); toggleTimer(); }
       else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); dom.hudOverlay.classList.toggle('hidden'); }
       else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetTimer(); }
@@ -1697,6 +2092,7 @@
       else if (e.key === '2') switchView('world');
       else if (e.key === '3') switchView('news');
       else if (e.key === '4') switchView('almanac');
+      else if (e.key === '5') switchView('food');
     });
   }
 
@@ -1711,6 +2107,7 @@
     applyTheme(store.settings.theme || 'light');
     initDials();
     initWorldStage();
+    initFoodModule();
     bindEvents();
     startClock();
     loadHistoryForDate(selectedDate, false);

@@ -74,6 +74,11 @@
       tasks: [],
       lockedTaskId: null,
       sessions: [],
+      meals: {
+        breakfast: null,
+        lunch: null,
+        dinner: null
+      },
       reflection: {
         energy: 4,
         focusScore: 4,
@@ -86,6 +91,10 @@
     };
   }
 
+  function defaultFoodState() {
+    return window.Aether.Food ? window.Aether.Food.createDefaultFoodState() : { customDishes: [], blockedIds: [] };
+  }
+
   function defaultNewsList() {
     return window.Aether.News ? window.Aether.News.createDefaultNews() : [];
   }
@@ -94,7 +103,7 @@
     return window.Aether.World ? window.Aether.World.createDefaultEvents() : [];
   }
 
-  function createEmptyStore(existingSettings, existingNews, existingEvents) {
+  function createEmptyStore(existingSettings, existingNews, existingEvents, existingFood) {
     var today = todayKey();
     var store = {
       version: 2,
@@ -102,7 +111,8 @@
       settings: Object.assign(defaultSettings(), existingSettings || {}),
       days: {},
       news: Array.isArray(existingNews) && existingNews.length ? existingNews : defaultNewsList(),
-      worldEvents: Array.isArray(existingEvents) && existingEvents.length ? existingEvents : defaultWorldEventsList()
+      worldEvents: Array.isArray(existingEvents) && existingEvents.length ? existingEvents : defaultWorldEventsList(),
+      food: existingFood && typeof existingFood === 'object' ? existingFood : defaultFoodState()
     };
     store.days[today] = createEmptyDay();
     return store;
@@ -119,7 +129,8 @@
       settings: settings,
       days: {},
       news: defaultNewsList(),
-      worldEvents: defaultWorldEventsList()
+      worldEvents: defaultWorldEventsList(),
+      food: defaultFoodState()
     };
 
     var pastProfiles = [
@@ -205,6 +216,7 @@
       var d = store.days[dateKey];
       if (!Array.isArray(d.tasks)) d.tasks = [];
       if (!Array.isArray(d.sessions)) d.sessions = [];
+      if (!d.meals || typeof d.meals !== 'object') d.meals = { breakfast: null, lunch: null, dinner: null };
       if (!d.reflection) d.reflection = createEmptyDay().reflection;
     }
     return store.days[dateKey];
@@ -218,6 +230,12 @@
     }
     if (!Array.isArray(parsed.worldEvents) || parsed.worldEvents.length === 0) {
       parsed.worldEvents = defaultWorldEventsList();
+    }
+    if (!parsed.food || typeof parsed.food !== 'object') {
+      parsed.food = defaultFoodState();
+    } else {
+      if (!Array.isArray(parsed.food.customDishes)) parsed.food.customDishes = [];
+      if (!Array.isArray(parsed.food.blockedIds)) parsed.food.blockedIds = [];
     }
     ensureDay(parsed, todayKey());
     return parsed;

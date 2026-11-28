@@ -72,6 +72,10 @@
           <span class="nav-dot"></span>
           <span>老黄历与历史</span>
         </button>
+        <button type="button" class="nav-tab nav-purple" data-view="food" role="tab" aria-selected="false">
+          <span class="nav-dot"></span>
+          <span id="nav-food-label">今天吃什么</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -238,6 +242,40 @@
             <div class="cover-hist-right">
               <div class="cover-sec-lbl">历史上的今天（<span id="cover-hist-mmdd">11-27</span>）</div>
               <ul class="cover-hist-list" id="cover-hist-list"></ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- Bento 5: 今日吃什么（按时间段自动切换 + 封面一键摇签） -->
+        <article class="panel cover-card accent-purple cover-card-food" data-open-view="food" tabindex="0" role="button" aria-label="进入今日吃什么转盘">
+          <div class="cover-card-head">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-purple mono">05</span>
+              <h2 class="panel-title" id="cover-food-heading">今天吃什么</h2>
+            </div>
+            <span class="enter-chip enter-purple">转盘选餐 →</span>
+          </div>
+
+          <div class="cover-food-body">
+            <div class="cover-food-slot-row">
+              <span class="food-slot-pill" id="cover-food-slot-badge">全天精选</span>
+              <span class="cover-food-range mono" id="cover-food-range">05-09早 · 11-13中 · 17-20晚</span>
+            </div>
+
+            <div class="cover-food-pick" id="cover-food-pick">
+              <div class="cover-food-name" id="cover-food-name">点下方摇一摇，告别选择困难</div>
+              <div class="cover-food-note" id="cover-food-note">智能避开近 3 天刚吃过的菜品</div>
+            </div>
+
+            <div class="cover-food-actions">
+              <button type="button" class="btn-primary btn-xs btn-food-roll" id="btn-cover-food-roll">🎲 帮我摇一个</button>
+              <button type="button" class="btn-secondary btn-xs hidden" id="btn-cover-food-eat">✓ 就吃这个</button>
+            </div>
+
+            <div class="cover-meals-strip" id="cover-meals-strip">
+              <span class="meal-mini"><em>早</em><span id="cover-meal-b">未记录</span></span>
+              <span class="meal-mini"><em>中</em><span id="cover-meal-l">未记录</span></span>
+              <span class="meal-mini"><em>晚</em><span id="cover-meal-d">未记录</span></span>
             </div>
           </div>
         </article>
@@ -721,6 +759,111 @@
         </div>
       </div>
     </div>
+
+    <!-- =====================================================================
+         VIEW 5: 今日吃什么 (Time-Aware Google Multi-Color Wheel & Dish Library)
+         ===================================================================== -->
+    <div class="page-view hidden" id="view-food">
+      <div class="food-layout">
+        <!-- Left Column: Google 6-Color Lucky Wheel & Instant Result -->
+        <section class="panel food-wheel-panel accent-purple" aria-label="美食幸运转盘">
+          <div class="panel-header food-head-wrap">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-purple mono">EAT</span>
+              <h2 class="panel-title" id="food-page-title">今天吃什么</h2>
+              <span class="food-auto-tag" id="food-auto-tag">自动匹配当前时段</span>
+            </div>
+
+            <div class="meal-slot-switch" role="tablist" aria-label="餐段切换">
+              <button type="button" class="meal-tab active" data-meal="auto" role="tab">自动</button>
+              <button type="button" class="meal-tab" data-meal="breakfast" role="tab">早上</button>
+              <button type="button" class="meal-tab" data-meal="lunch" role="tab">中午</button>
+              <button type="button" class="meal-tab" data-meal="dinner" role="tab">晚上</button>
+              <button type="button" class="meal-tab" data-meal="all" role="tab">全天</button>
+            </div>
+          </div>
+
+          <div class="food-tag-bar" role="group" aria-label="场景与口味筛选">
+            <button type="button" class="food-tag-pill active" data-ftag="all">全部口味</button>
+            <button type="button" class="food-tag-pill" data-ftag="takeout">外卖快手</button>
+            <button type="button" class="food-tag-pill" data-ftag="dinein">堂食解馋</button>
+            <button type="button" class="food-tag-pill" data-ftag="homecook">自己下厨</button>
+            <button type="button" class="food-tag-pill" data-ftag="healthy">减脂轻食</button>
+            <button type="button" class="food-tag-pill" data-ftag="warm">暖胃汤面</button>
+            <button type="button" class="food-tag-pill" data-ftag="spicy">重口爽辣</button>
+          </div>
+
+          <div class="food-wheel-stage">
+            <canvas id="food-wheel-canvas" class="food-wheel-canvas" aria-label="谷歌六色选餐大转盘"></canvas>
+            <div class="food-wheel-actions">
+              <button type="button" class="btn-primary btn-wheel-spin" id="btn-food-spin">🎯 启动转盘</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-food-shuffle">🔀 换一批候选</button>
+            </div>
+          </div>
+
+          <div class="food-result-card" id="food-result-card">
+            <div class="food-res-top">
+              <span class="food-res-badge" id="food-res-badge">今日推荐</span>
+              <div class="food-res-tags" id="food-res-tags"></div>
+            </div>
+            <div class="food-res-name" id="food-res-name">点击转盘中心 GO 或「启动转盘」帮你决定！</div>
+            <div class="food-res-note" id="food-res-note">系统会自动降低近 3 天已吃过菜品的权重，防连吃不腻。</div>
+            <div class="food-res-btns hidden" id="food-res-btns">
+              <button type="button" class="btn-primary btn-sm" id="btn-food-confirm">✓ 就吃这个！（记入今日餐单）</button>
+              <button type="button" class="btn-secondary btn-sm" id="btn-food-respin">↻ 再转一次</button>
+              <button type="button" class="btn-ghost btn-sm" id="btn-food-block">🚫 屏蔽忌口</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column: Today's 3-Meal Log + 64+ Dish & Private Menu Library -->
+        <section class="panel food-lib-panel accent-blue" aria-label="今日三餐打卡与私房菜库">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="panel-badge badge-blue mono" id="food-count-badge">64</span>
+              <h2 class="panel-title">今日三餐记录 & 私房菜单库</h2>
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btn-open-add-food">+ 添加私房菜</button>
+          </div>
+
+          <div class="meals-log-grid" id="meals-log-grid">
+            <div class="meal-log-card meal-b">
+              <div class="meal-log-head">
+                <span class="meal-log-title">🌅 早餐 <em class="mono">05–09</em></span>
+                <button type="button" class="meal-clear-btn hidden" data-clear-meal="breakfast" title="清空">×</button>
+              </div>
+              <div class="meal-log-val" id="meal-log-breakfast">未记录</div>
+            </div>
+            <div class="meal-log-card meal-l">
+              <div class="meal-log-head">
+                <span class="meal-log-title">☀️ 午餐 <em class="mono">11–13</em></span>
+                <button type="button" class="meal-clear-btn hidden" data-clear-meal="lunch" title="清空">×</button>
+              </div>
+              <div class="meal-log-val" id="meal-log-lunch">未记录</div>
+            </div>
+            <div class="meal-log-card meal-d">
+              <div class="meal-log-head">
+                <span class="meal-log-title">🌙 晚餐 <em class="mono">17–20</em></span>
+                <button type="button" class="meal-clear-btn hidden" data-clear-meal="dinner" title="清空">×</button>
+              </div>
+              <div class="meal-log-val" id="meal-log-dinner">未记录</div>
+            </div>
+          </div>
+
+          <div class="food-lib-toolbar">
+            <input type="search" id="food-search" class="news-search-input food-search-in" placeholder="搜索菜品或楼下宝藏店铺..." aria-label="搜索菜品">
+            <label class="toggle-chip" title="查看或恢复已屏蔽的忌口菜品">
+              <input type="checkbox" id="toggle-show-blocked">
+              <span class="toggle-track"></span>
+              <span>已屏蔽(<span id="food-blocked-count">0</span>)</span>
+            </label>
+          </div>
+
+          <ul class="food-dish-list" id="food-dish-list" aria-label="菜品列表"></ul>
+        </section>
+      </div>
+    </div>
+
     <!-- Mobile Fixed Bottom Navigation Bar (Visible <= 860px) -->
     <nav class="mobile-bottom-nav" role="tablist" aria-label="移动端底部导航">
       <button type="button" class="mob-tab mob-cover active" data-view="cover">
@@ -742,6 +885,10 @@
       <button type="button" class="mob-tab mob-green" data-view="almanac">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
         <span>黄历</span>
+      </button>
+      <button type="button" class="mob-tab mob-purple" data-view="food">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path><path d="M7 2v20"></path><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path></svg>
+        <span>吃什么</span>
       </button>
     </nav>
   </div>
@@ -949,11 +1096,60 @@
     </form>
   </dialog>
 
+  <!-- Add Custom Dish Modal -->
+  <dialog class="cockpit-dialog" id="add-food-dialog" aria-labelledby="add-food-title">
+    <form class="dialog-shell" id="form-add-food">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-purple mono">MY MENU</span>
+          <h3 id="add-food-title">添加私房菜 / 附近宝藏店</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-add-food" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <label class="cfg-input-group">
+          <span>菜品或店名 *</span>
+          <input type="text" id="fd-in-name" required maxlength="40" placeholder="例如：楼下老张牛肉面 / 自己煎鸡排">
+        </label>
+        <div class="cfg-input-group">
+          <span>适用时段（可多选）</span>
+          <div class="fd-check-row">
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-meal" value="breakfast"><span>早上</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-meal" value="lunch" checked><span>中午</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-meal" value="dinner" checked><span>晚上</span></label>
+          </div>
+        </div>
+        <div class="cfg-input-group">
+          <span>口味与场景标签（可多选）</span>
+          <div class="fd-check-row">
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-tag" value="takeout" checked><span>外卖快手</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-tag" value="dinein"><span>堂食解馋</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-tag" value="homecook"><span>自己下厨</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-tag" value="healthy"><span>减脂轻食</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-tag" value="warm"><span>暖胃汤面</span></label>
+            <label class="cfg-checkbox"><input type="checkbox" name="fd-tag" value="spicy"><span>重口爽辣</span></label>
+          </div>
+        </div>
+        <label class="cfg-input-group">
+          <span>推荐理由 / 备注（可选）</span>
+          <input type="text" id="fd-in-note" maxlength="60" placeholder="例如：加一份卤蛋绝配，步行 5 分钟可达">
+        </label>
+        <div class="cfg-inline-actions">
+          <button type="submit" class="btn-primary btn-sm">加入私房菜单并同步</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-cancel-add-food">取消</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
   <script defer src="js/almanac.js"></script>
   <script defer src="js/world.js"></script>
   <script defer src="js/news.js"></script>
+  <script defer src="js/food.js"></script>
   <script defer src="js/storage.js"></script>
   <script defer src="js/sync.js"></script>
   <script defer src="js/audio.js"></script>

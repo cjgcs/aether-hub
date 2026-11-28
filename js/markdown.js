@@ -128,6 +128,14 @@
       if (opts.almanac) {
         lines.push('- **传统黄历**：' + opts.almanac.ganzhi.year + ' ' + opts.almanac.lunar.fullStr + '（' + opts.almanac.jianchu + '）｜宜：' + opts.almanac.yi.slice(0, 4).join('、') + '｜忌：' + opts.almanac.ji.slice(0, 3).join('、'));
       }
+      var m = dayData.meals || {};
+      var mealParts = [];
+      if (m.breakfast && m.breakfast.name) mealParts.push('早：' + m.breakfast.name);
+      if (m.lunch && m.lunch.name) mealParts.push('中：' + m.lunch.name);
+      if (m.dinner && m.dinner.name) mealParts.push('晚：' + m.dinner.name);
+      if (mealParts.length) {
+        lines.push('- **今日三餐**：' + mealParts.join('｜'));
+      }
       if (opts.bookmarkedEvents && opts.bookmarkedEvents.length) {
         lines.push('- **关注全球事件**：');
         opts.bookmarkedEvents.forEach(function (ev) {
@@ -221,6 +229,14 @@
       parts.push('<h2>今日简报附注</h2><ul>');
       if (opts.almanac) {
         parts.push('<li><code>黄历</code><span>' + escapeHtml(opts.almanac.ganzhi.year + ' ' + opts.almanac.lunar.fullStr + ' · 宜：' + opts.almanac.yi.slice(0, 4).join('、') + ' · 忌：' + opts.almanac.ji.slice(0, 3).join('、')) + '</span></li>');
+      }
+      var pm = dayData.meals || {};
+      var pmParts = [];
+      if (pm.breakfast && pm.breakfast.name) pmParts.push('早：' + pm.breakfast.name);
+      if (pm.lunch && pm.lunch.name) pmParts.push('中：' + pm.lunch.name);
+      if (pm.dinner && pm.dinner.name) pmParts.push('晚：' + pm.dinner.name);
+      if (pmParts.length) {
+        parts.push('<li><code>三餐</code><span>' + escapeHtml(pmParts.join(' ｜ ')) + '</span></li>');
       }
       if (opts.bookmarkedEvents && opts.bookmarkedEvents.length) {
         opts.bookmarkedEvents.forEach(function (ev) {
