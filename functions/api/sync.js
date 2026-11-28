@@ -1,9 +1,7 @@
 /* ==========================================================================
-   AETHER HUB // Cloudflare Pages Function: Cross-Device Cloud Sync API
+   AETHER HUB // Cloudflare Pages Function: Smart 5s Cross-Device Sync API
    Route: /api/sync (GET / PUT)
-   Bindings required in Cloudflare Pages Settings:
-     - KV Namespace binding: AETHER_KV
-     - Secret Environment Variable: SYNC_PASSPHRASE
+   Supports GET /api/sync?since=<updatedAt> for lightweight unchanged polling.
    ========================================================================== */
 
 const KV_DATA_KEY = 'aether_user_store_v2';
@@ -32,7 +30,6 @@ async function verifyPassphrase(provided, expected) {
   if (typeof crypto.subtle.timingSafeEqual === 'function') {
     return crypto.subtle.timingSafeEqual(a, b);
   }
-  // Constant-time fallback
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
     diff |= a[i] ^ b[i];
@@ -79,15 +76,26 @@ export async function onRequestGet(context) {
   if (authErr) return authErr;
 
   try {
+    const url = new URL(context.request.url);
+    const since = Number(url.searchParams.get('since') || 0);
+
     const raw = await context.env.AETHER_KV.get(KV_DATA_KEY);
     if (!raw) {
-      return jsonResponse({ ok: true, empty: true, updatedAt: 0, data: null }, 200);
+      return jsonResponse({ ok: true, empty: true, unchanged: false, updatedAt: 0, data: null }, 200);
     }
     const parsed = JSON.parse(raw);
+    const updatedAt = Number(parsed.updatedAt) || 0;
+
+    // Fast path for 5-second polling when nothing changed remotely
+    if (since > 0 && updatedAt > 0 && updatedAt <= since) {
+      return jsonResponse({ ok: true, empty: false, unchanged: true, updatedAt }, 200);
+    }
+
     return jsonResponse({
       ok: true,
       empty: false,
-      updatedAt: Number(parsed.updatedAt) || 0,
+      unchanged: false,
+      updatedAt,
       data: parsed.data || null
     }, 200);
   } catch (err) {

@@ -65,7 +65,9 @@
       soundChime: true,
       includeYaml: true,
       includeBriefing: true,
-      ambientVolume: 35
+      ambientVolume: 35,
+      notifyEmail: '',
+      autoSync5s: true
     };
   }
 

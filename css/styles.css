@@ -3006,6 +3006,171 @@ html[data-theme="dark"] .hour-now-tag { color: #131314; }
   .food-wheel-canvas { width: 290px; height: 290px; }
 }
 
+/* ==========================================================================
+   To-Do Modal, Scheduled Time Chips & Strong Interactive Reminder Alert
+   ========================================================================== */
+
+.cover-head-acts,
+.todo-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-new-todo {
+  background: linear-gradient(135deg, #ea4335, #f9ab00);
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(234, 67, 53, 0.28);
+}
+
+.todo-sub-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+
+.todo-time-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--g-blue-soft);
+  color: var(--g-blue-text);
+}
+
+.todo-time-chip.overdue {
+  background: var(--g-red-soft);
+  color: var(--g-red-text);
+}
+
+.todo-time-chip.snoozed {
+  background: var(--g-yellow-soft);
+  color: var(--g-yellow-text);
+}
+
+.todo-note-preview {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.reminder-channel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ch-check-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--bg-panel-tint);
+  border: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.ch-check-pill:has(input:checked) {
+  background: var(--g-blue-soft);
+  border-color: var(--g-blue);
+  color: var(--g-blue-text);
+}
+
+.ch-check-pill input {
+  accent-color: var(--g-blue);
+}
+
+/* Strong Reminder Alert Dialog */
+.reminder-alert-dialog {
+  width: min(460px, 92vw);
+  border: 2px solid var(--g-red);
+  box-shadow: 0 24px 68px rgba(234, 67, 53, 0.28);
+}
+
+.rem-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: linear-gradient(135deg, #ea4335, #f9ab00);
+  color: #ffffff;
+}
+
+.rem-alert-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rem-bell-pulse {
+  display: inline-block;
+  font-size: 18px;
+  animation: bell-shake 0.9s ease-in-out infinite;
+}
+
+@keyframes bell-shake {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-14deg); }
+  40% { transform: rotate(14deg); }
+  60% { transform: rotate(-8deg); }
+  80% { transform: rotate(8deg); }
+}
+
+.rem-alert-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.rem-alert-note {
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--bg-panel-tint);
+  border: 1px solid var(--border-subtle);
+  white-space: pre-wrap;
+}
+
+.rem-alert-status {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--g-green-soft);
+  color: var(--g-green-text);
+}
+
+.rem-alert-status.warn {
+  background: var(--g-yellow-soft);
+  color: var(--g-yellow-text);
+}
+
+.rem-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

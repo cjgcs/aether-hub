@@ -88,8 +88,9 @@
     } else {
       dayData.tasks.forEach(function (t) {
         var check = t.done ? 'x' : ' ';
+        var timeMeta = t.dueTime ? (' `⏰ ' + t.dueTime + '`') : '';
         var pomoMeta = ' (' + (t.donePomos || 0) + '/' + (t.est || 1) + ' 🍅)';
-        lines.push('- [' + check + '] `[' + (t.priority || 'P1') + ']` ' + t.title + pomoMeta);
+        lines.push('- [' + check + '] `[' + (t.priority || 'P1') + ']`' + timeMeta + ' ' + t.title + pomoMeta);
       });
     }
     lines.push('');
@@ -194,7 +195,8 @@
       dayData.tasks.forEach(function (t) {
         var chkClass = t.done ? 'md-chk done' : 'md-chk';
         var chkGlyph = t.done ? '[✓]' : '[ ]';
-        parts.push('<li><span class="' + chkClass + '">' + chkGlyph + '</span><span><code>' + escapeHtml(t.priority || 'P1') + '</code> ' + escapeHtml(t.title) + ' <span class="md-muted">(' + escapeHtml((t.donePomos || 0) + '/' + (t.est || 1) + ' 🍅') + ')</span></span></li>');
+        var timeBadge = t.dueTime ? (' <code>⏰ ' + escapeHtml(t.dueTime) + '</code>') : '';
+        parts.push('<li><span class="' + chkClass + '">' + chkGlyph + '</span><span><code>' + escapeHtml(t.priority || 'P1') + '</code>' + timeBadge + ' ' + escapeHtml(t.title) + ' <span class="md-muted">(' + escapeHtml((t.donePomos || 0) + '/' + (t.est || 1) + ' 🍅') + ')</span></span></li>');
       });
       parts.push('</ul>');
     }

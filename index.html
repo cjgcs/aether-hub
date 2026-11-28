@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261128b">
+  <link rel="stylesheet" href="css/styles.css?v=20261128c">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -145,7 +145,10 @@
               <span class="panel-badge badge-blue mono">01</span>
               <h2 class="panel-title">效率工作台 · 番茄钟 & 待办 & 复盘</h2>
             </div>
-            <span class="enter-chip enter-blue">进入工作台 →</span>
+            <div class="cover-head-acts">
+              <button type="button" class="btn-primary btn-xs" id="btn-cover-new-todo">+ 新增待办</button>
+              <span class="enter-chip enter-blue">进入工作台 →</span>
+            </div>
           </div>
 
           <div class="cover-work-body">
@@ -401,10 +404,13 @@
                 <h2 class="panel-title">今日待办</h2>
                 <span class="badge-count mono" id="todo-count-badge">0</span>
               </div>
-              <div class="filter-tabs" role="tablist" aria-label="任务筛选">
-                <button type="button" class="filter-tab active" data-filter="all">全部</button>
-                <button type="button" class="filter-tab" data-filter="active">待办</button>
-                <button type="button" class="filter-tab" data-filter="done">已完成</button>
+              <div class="todo-head-right">
+                <div class="filter-tabs" role="tablist" aria-label="任务筛选">
+                  <button type="button" class="filter-tab active" data-filter="all">全部</button>
+                  <button type="button" class="filter-tab" data-filter="active">待办</button>
+                  <button type="button" class="filter-tab" data-filter="done">已完成</button>
+                </div>
+                <button type="button" class="btn-primary btn-xs btn-new-todo" id="btn-open-todo-modal">+ 新增待办</button>
               </div>
             </div>
 
@@ -960,16 +966,33 @@
 
       <div class="dialog-body">
         <section class="cfg-section cfg-sync-section">
-          <h4>☁ 跨端云同步（Cloudflare Pages + KV）</h4>
-          <p class="cfg-desc" id="sync-status-desc">在 Cloudflare Pages 绑定 AETHER_KV 与 SYNC_PASSPHRASE 后，输入口令即可在手机与电脑间实时同步所有待办、番茄与复盘。</p>
+          <h4>☁ 每 5 秒智能跨端云同步（Cloudflare Pages + KV）</h4>
+          <p class="cfg-desc" id="sync-status-desc">连接同步口令后，网页所有设置与待办变动将自动上传云端，前台每 5 秒检查更新（无改动不消耗 KV 写入额度）。</p>
           <div class="cfg-sync-row">
             <input type="password" id="cfg-sync-pass" class="sync-pass-input" placeholder="输入你在 Cloudflare 设置的同步口令..." autocomplete="current-password">
             <button type="button" class="btn-primary btn-sm" id="btn-sync-connect">连接并同步</button>
           </div>
+          <label class="cfg-checkbox" style="margin-top:9px">
+            <input type="checkbox" id="cfg-auto-sync-5s" checked>
+            <span>开启前台每 5 秒自动云端同步（网页设置、待办与打卡实时互通）</span>
+          </label>
           <div class="cfg-inline-actions" style="margin-top:8px">
-            <button type="button" class="btn-secondary btn-xs" id="btn-sync-pull">↓ 拉取云端</button>
+            <button type="button" class="btn-secondary btn-xs" id="btn-sync-pull">↓ 立即拉取</button>
             <button type="button" class="btn-secondary btn-xs" id="btn-sync-push">↑ 立即上传</button>
-            <button type="button" class="btn-ghost btn-xs" id="btn-sync-disconnect">断开云同步</button>
+            <button type="button" class="btn-secondary btn-xs" id="btn-sync-disconnect">断开云同步</button>
+          </div>
+        </section>
+
+        <section class="cfg-section cfg-sync-section">
+          <h4>🔔 待办提醒邮箱 & 系统通知（自动同步至云端）</h4>
+          <p class="cfg-desc">填写收件邮箱并在 Cloudflare Pages 配置免费 <code>RESEND_API_KEY</code>，即可在待办到点时发送提醒邮件。</p>
+          <div class="cfg-sync-row">
+            <input type="email" id="cfg-notify-email" class="sync-pass-input" placeholder="收件邮箱，例如 you@example.com">
+            <button type="button" class="btn-secondary btn-sm" id="btn-save-email">保存</button>
+          </div>
+          <div class="cfg-inline-actions" style="margin-top:8px">
+            <button type="button" class="btn-secondary btn-xs" id="btn-test-email">📧 发送测试邮件</button>
+            <button type="button" class="btn-secondary btn-xs" id="btn-req-notify">🔔 授权浏览器通知</button>
           </div>
         </section>
 
@@ -1007,7 +1030,7 @@
           <h4>键盘快捷键</h4>
           <div class="shortcut-list mono">
             <div><kbd>0</kbd> <span>返回总览大封面</span></div>
-            <div><kbd>1-4</kbd> <span>切换四大二级页面</span></div>
+            <div><kbd>1-5</kbd> <span>切换五大二级页面</span></div>
             <div><kbd>Space</kbd> <span>启停番茄钟</span></div>
             <div><kbd>F</kbd> <span>全屏专注 HUD</span></div>
             <div><kbd>R</kbd> <span>重置倒计时</span></div>
@@ -1144,16 +1167,123 @@
     </form>
   </dialog>
 
+  <!-- Add / Edit To-Do Modal with Date, Time & Multi-Channel Reminders -->
+  <dialog class="cockpit-dialog" id="todo-modal" aria-labelledby="todo-modal-title">
+    <form class="dialog-shell" id="form-todo-modal">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-red mono">TASK &amp; REMINDER</span>
+          <h3 id="todo-modal-title">新增待办事项</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-todo-modal" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <input type="hidden" id="td-in-id">
+        <input type="hidden" id="td-in-orig-date">
+
+        <label class="cfg-input-group">
+          <span>待办内容 *</span>
+          <input type="text" id="td-in-title" required maxlength="120" placeholder="例如：下午 3 点项目进度对齐会 / 准备周报">
+        </label>
+
+        <div class="cfg-grid-3">
+          <label class="cfg-input-group">
+            <span>执行日期</span>
+            <input type="date" id="td-in-date" required>
+          </label>
+          <label class="cfg-input-group">
+            <span>提醒时间（可选）</span>
+            <input type="time" id="td-in-time">
+          </label>
+          <label class="cfg-input-group">
+            <span>提前提醒</span>
+            <select id="td-in-lead">
+              <option value="0">准点提醒</option>
+              <option value="5">提前 5 分钟</option>
+              <option value="15">提前 15 分钟</option>
+              <option value="30">提前 30 分钟</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group">
+            <span>优先级</span>
+            <select id="td-in-prio">
+              <option value="P0">P0 · 紧急核心（红）</option>
+              <option value="P1" selected>P1 · 重要推进（黄）</option>
+              <option value="P2">P2 · 常规事项（蓝）</option>
+            </select>
+          </label>
+          <label class="cfg-input-group">
+            <span>预估番茄钟数</span>
+            <input type="number" id="td-in-est" min="1" max="12" value="2">
+          </label>
+        </div>
+
+        <div class="cfg-input-group">
+          <span>提醒方式（设定时间后自动触发，可多选）</span>
+          <div class="reminder-channel-grid">
+            <label class="ch-check-pill"><input type="checkbox" id="td-ch-popup" checked><span>🪟 页内强弹窗</span></label>
+            <label class="ch-check-pill"><input type="checkbox" id="td-ch-sound" checked><span>🔊 声音提醒</span></label>
+            <label class="ch-check-pill"><input type="checkbox" id="td-ch-notify"><span>🔔 系统通知</span></label>
+            <label class="ch-check-pill"><input type="checkbox" id="td-ch-email"><span>📧 邮件提醒</span></label>
+          </div>
+        </div>
+
+        <label class="cfg-input-group">
+          <span>备注说明（可选）</span>
+          <textarea id="td-in-note" rows="2" placeholder="会议链接、地点、关键要点等..."></textarea>
+        </label>
+
+        <div class="cfg-inline-actions" style="justify-content:space-between">
+          <div class="cfg-inline-actions">
+            <button type="submit" class="btn-primary btn-sm" id="btn-submit-todo-modal">保存并同步云端</button>
+            <button type="button" class="btn-secondary btn-sm" id="btn-cancel-todo-modal">取消</button>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="btn-todo-export-ics" title="生成 .ics 日程文件，写入手机/电脑系统日历，关闭浏览器也能准时响铃">📅 加入系统日历 (.ics)</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Strong Interactive Reminder Alert Dialog -->
+  <dialog class="cockpit-dialog reminder-alert-dialog" id="reminder-alert-dialog" aria-labelledby="rem-alert-title">
+    <div class="dialog-shell">
+      <div class="rem-alert-banner">
+        <div class="rem-alert-head">
+          <span class="rem-bell-pulse">⏰</span>
+          <span class="mono" id="rem-alert-meta">待办定时提醒</span>
+        </div>
+        <span class="panel-badge" id="rem-alert-prio" style="background:rgba(255,255,255,0.22);color:#fff">P0</span>
+      </div>
+      <div class="dialog-body">
+        <h3 class="rem-alert-title" id="rem-alert-title">待办事项标题</h3>
+        <p class="rem-alert-note hidden" id="rem-alert-note"></p>
+        <div class="rem-alert-status hidden" id="rem-alert-email-status"></div>
+        <div class="rem-alert-actions">
+          <button type="button" class="btn-primary btn-sm" id="btn-rem-complete">✓ 标记完成</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-rem-snooze-5">⏰ 5 分钟后提醒</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-rem-snooze-15">⏰ 15 分钟后提醒</button>
+          <button type="button" class="btn-ghost btn-sm" id="btn-rem-dismiss">知道了</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261128b"></script>
-  <script defer src="js/world.js?v=20261128b"></script>
-  <script defer src="js/news.js?v=20261128b"></script>
-  <script defer src="js/food.js?v=20261128b"></script>
-  <script defer src="js/storage.js?v=20261128b"></script>
-  <script defer src="js/sync.js?v=20261128b"></script>
-  <script defer src="js/audio.js?v=20261128b"></script>
-  <script defer src="js/markdown.js?v=20261128b"></script>
-  <script defer src="js/app.js?v=20261128b"></script>
+  <script defer src="js/almanac.js?v=20261128c"></script>
+  <script defer src="js/world.js?v=20261128c"></script>
+  <script defer src="js/news.js?v=20261128c"></script>
+  <script defer src="js/food.js?v=20261128c"></script>
+  <script defer src="js/storage.js?v=20261128c"></script>
+  <script defer src="js/sync.js?v=20261128c"></script>
+  <script defer src="js/reminder.js?v=20261128c"></script>
+  <script defer src="js/audio.js?v=20261128c"></script>
+  <script defer src="js/markdown.js?v=20261128c"></script>
+  <script defer src="js/app.js?v=20261128c"></script>
 </body>
 </html>

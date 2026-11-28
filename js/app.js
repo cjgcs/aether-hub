@@ -10,6 +10,7 @@
 
   var Storage = window.Aether.Storage;
   var Sync = window.Aether.Sync;
+  var Reminder = window.Aether.Reminder;
   var AudioEngine = window.Aether.Audio;
   var Markdown = window.Aether.Markdown;
   var Almanac = window.Aether.Almanac;
@@ -60,6 +61,10 @@
   var coverFoodPick = null;
   var lastSlotKey = '';
 
+  // Active Reminder Alert State
+  var activeAlertTask = null;
+  var activeAlertDateKey = null;
+
   // Timer State
   var timer = {
     mode: 'focus',
@@ -107,6 +112,7 @@
     dom.coverTimerDisplay = $('cover-timer-display');
     dom.coverTimerState = $('cover-timer-state');
     dom.btnCoverTimerToggle = $('btn-cover-timer-toggle');
+    dom.btnCoverNewTodo = $('btn-cover-new-todo');
     dom.coverTodoList = $('cover-todo-list');
     dom.coverGlobeCanvas = $('cover-globe-canvas');
     dom.coverEventList = $('cover-event-list');
@@ -161,6 +167,7 @@
     dom.audioVolVal = $('audio-vol-val');
 
     dom.todoCountBadge = $('todo-count-badge');
+    dom.btnOpenTodoModal = $('btn-open-todo-modal');
     dom.rolloverBanner = $('rollover-banner');
     dom.rolloverMsg = $('rollover-msg');
     dom.btnRolloverAccept = $('btn-rollover-accept');
@@ -308,7 +315,44 @@
     dom.btnSyncPull = $('btn-sync-pull');
     dom.btnSyncPush = $('btn-sync-push');
     dom.btnSyncDisconnect = $('btn-sync-disconnect');
+    dom.cfgAutoSync5s = $('cfg-auto-sync-5s');
+    dom.cfgNotifyEmail = $('cfg-notify-email');
+    dom.btnSaveEmail = $('btn-save-email');
+    dom.btnTestEmail = $('btn-test-email');
+    dom.btnReqNotify = $('btn-req-notify');
     dom.cfgFocusMin = $('cfg-focus-min');
+
+    // Todo Add/Edit Modal & Strong Reminder Alert Dialog
+    dom.todoModal = $('todo-modal');
+    dom.formTodoModal = $('form-todo-modal');
+    dom.todoModalTitle = $('todo-modal-title');
+    dom.btnCloseTodoModal = $('btn-close-todo-modal');
+    dom.btnCancelTodoModal = $('btn-cancel-todo-modal');
+    dom.btnTodoExportIcs = $('btn-todo-export-ics');
+    dom.tdInId = $('td-in-id');
+    dom.tdInOrigDate = $('td-in-orig-date');
+    dom.tdInTitle = $('td-in-title');
+    dom.tdInDate = $('td-in-date');
+    dom.tdInTime = $('td-in-time');
+    dom.tdInLead = $('td-in-lead');
+    dom.tdInPrio = $('td-in-prio');
+    dom.tdInEst = $('td-in-est');
+    dom.tdChPopup = $('td-ch-popup');
+    dom.tdChSound = $('td-ch-sound');
+    dom.tdChNotify = $('td-ch-notify');
+    dom.tdChEmail = $('td-ch-email');
+    dom.tdInNote = $('td-in-note');
+
+    dom.remAlertDialog = $('reminder-alert-dialog');
+    dom.remAlertMeta = $('rem-alert-meta');
+    dom.remAlertPrio = $('rem-alert-prio');
+    dom.remAlertTitle = $('rem-alert-title');
+    dom.remAlertNote = $('rem-alert-note');
+    dom.remAlertEmailStatus = $('rem-alert-email-status');
+    dom.btnRemComplete = $('btn-rem-complete');
+    dom.btnRemSnooze5 = $('btn-rem-snooze-5');
+    dom.btnRemSnooze15 = $('btn-rem-snooze-15');
+    dom.btnRemDismiss = $('btn-rem-dismiss');
     dom.cfgShortMin = $('cfg-short-min');
     dom.cfgLongMin = $('cfg-long-min');
     dom.cfgAutoStartBreak = $('cfg-auto-start-break');
@@ -632,9 +676,11 @@
       tasks.slice(0, 4).forEach(function (t) {
         var li = document.createElement('li');
         li.className = 'cover-todo-row' + (t.done ? ' done' : '');
+        var timeHtml = t.dueTime ? '<span class="todo-time-chip mono">⏰ ' + Markdown.escapeHtml(t.dueTime) + '</span>' : '';
         li.innerHTML =
           '<span class="todo-prio-tag ' + (t.priority || 'P1') + '">' + Markdown.escapeHtml(t.priority || 'P1') + '</span>' +
           '<span class="cover-todo-title">' + Markdown.escapeHtml(t.title) + '</span>' +
+          timeHtml +
           '<span class="mono" style="font-size:11px;color:var(--text-muted)">' + (t.donePomos || 0) + '/' + (t.est || 1) + '🍅</span>';
         dom.coverTodoList.appendChild(li);
       });
@@ -869,12 +915,49 @@
       });
       mainDiv.appendChild(textDiv);
 
+      // Scheduled Time / Reminder Channels / Note metadata strip
+      if (task.dueTime || task.snoozeUntil || task.note) {
+        var metaRow = document.createElement('div');
+        metaRow.className = 'todo-sub-meta';
+        if (task.snoozeUntil && !task.done) {
+          var snDt = new Date(Number(task.snoozeUntil));
+          var snChip = document.createElement('span');
+          snChip.className = 'todo-time-chip snoozed mono';
+          snChip.textContent = '⏰ 延后至 ' + formatHHMM(snDt);
+          metaRow.appendChild(snChip);
+        } else if (task.dueTime) {
+          var dueTs = Reminder ? Reminder.parseDueTimestamp(task.dueDate || selectedDate, task.dueTime) : null;
+          var isOverdue = !task.done && dueTs && dueTs < Date.now();
+          var tChip = document.createElement('span');
+          tChip.className = 'todo-time-chip mono' + (isOverdue ? ' overdue' : '');
+          var chLabel = Reminder ? Reminder.formatChannelsLabel(task.channels) : '';
+          tChip.textContent = '⏰ ' + task.dueTime + (chLabel ? (' · ' + chLabel) : '');
+          metaRow.appendChild(tChip);
+        }
+        if (task.note) {
+          var noteSpan = document.createElement('span');
+          noteSpan.className = 'todo-note-preview';
+          noteSpan.textContent = task.note;
+          metaRow.appendChild(noteSpan);
+        }
+        mainDiv.appendChild(metaRow);
+      }
+
       var pomoChip = document.createElement('span');
       var doneP = task.donePomos || 0, estP = task.est || 1;
       pomoChip.className = 'todo-pomo-chip' + (doneP >= estP ? ' complete' : '');
       pomoChip.textContent = doneP + '/' + estP + ' 🍅';
 
       var actions = document.createElement('div'); actions.className = 'todo-actions';
+
+      var editBtn = document.createElement('button');
+      editBtn.type = 'button'; editBtn.className = 'todo-act-btn';
+      editBtn.title = '编辑日期、时间与提醒方式';
+      editBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>';
+      editBtn.addEventListener('click', function () {
+        openTodoModal(task, selectedDate);
+      });
+
       var lockBtn = document.createElement('button');
       lockBtn.type = 'button'; lockBtn.className = 'todo-act-btn' + (isLocked ? ' active-lock' : '');
       lockBtn.title = isLocked ? '解除锁定' : '锁定为番茄聚焦目标';
@@ -894,7 +977,7 @@
         persist(); renderAll();
       });
 
-      actions.appendChild(lockBtn); actions.appendChild(delBtn);
+      actions.appendChild(editBtn); actions.appendChild(lockBtn); actions.appendChild(delBtn);
       li.appendChild(checkBtn); li.appendChild(prioTag); li.appendChild(mainDiv); li.appendChild(pomoChip); li.appendChild(actions);
       dom.todoList.appendChild(li);
     });
@@ -1528,6 +1611,122 @@
     });
   }
 
+  /* ========================================================================
+     To-Do Add/Edit Modal & Multi-Channel Strong Reminder Alert
+     ======================================================================== */
+
+  function openTodoModal(task, dateKey) {
+    var isEdit = Boolean(task);
+    dom.todoModalTitle.textContent = isEdit ? '编辑待办与提醒' : '新增待办事项';
+    dom.tdInId.value = isEdit ? task.id : '';
+    dom.tdInOrigDate.value = isEdit ? (dateKey || selectedDate) : '';
+    dom.tdInTitle.value = isEdit ? task.title : '';
+    dom.tdInDate.value = isEdit ? (task.dueDate || dateKey || selectedDate) : selectedDate;
+    dom.tdInTime.value = isEdit ? (task.dueTime || '') : '';
+    dom.tdInLead.value = isEdit ? String(task.leadMin || 0) : '0';
+    dom.tdInPrio.value = isEdit ? (task.priority || 'P1') : newTaskPriority;
+    dom.tdInEst.value = isEdit ? String(task.est || 2) : String(newTaskEst);
+
+    var ch = (isEdit && task.channels) ? task.channels : { popup: true, sound: true, notify: false, email: false };
+    dom.tdChPopup.checked = Boolean(ch.popup);
+    dom.tdChSound.checked = Boolean(ch.sound);
+    dom.tdChNotify.checked = Boolean(ch.notify);
+    dom.tdChEmail.checked = Boolean(ch.email);
+    dom.tdInNote.value = isEdit ? (task.note || '') : '';
+
+    dom.todoModal.showModal();
+    setTimeout(function () { dom.tdInTitle.focus(); }, 40);
+  }
+
+  function readTodoModalDraft() {
+    return {
+      id: dom.tdInId.value || Storage.uid('t'),
+      title: dom.tdInTitle.value.trim(),
+      dueDate: dom.tdInDate.value || selectedDate,
+      dueTime: dom.tdInTime.value || '',
+      leadMin: Number(dom.tdInLead.value) || 0,
+      priority: dom.tdInPrio.value || 'P1',
+      est: Math.max(1, Math.min(12, Number(dom.tdInEst.value) || 2)),
+      channels: {
+        popup: dom.tdChPopup.checked,
+        sound: dom.tdChSound.checked,
+        notify: dom.tdChNotify.checked,
+        email: dom.tdChEmail.checked
+      },
+      note: dom.tdInNote.value.trim()
+    };
+  }
+
+  function handleReminderFire(task, dateKey) {
+    activeAlertTask = task;
+    activeAlertDateKey = dateKey;
+    persist(); // persists remindedKey so other synced devices don't duplicate alerts
+
+    var ch = task.channels || {};
+    if (ch.sound && Reminder) Reminder.startRepeatingChime();
+    if (ch.notify && Reminder) Reminder.sendBrowserNotification(task, dateKey);
+
+    dom.remAlertEmailStatus.classList.add('hidden');
+    dom.remAlertEmailStatus.classList.remove('warn');
+
+    if (ch.email && Sync) {
+      var targetEmail = (store.settings.notifyEmail || '').trim();
+      if (!targetEmail) {
+        dom.remAlertEmailStatus.textContent = '⚠ 已勾选邮件提醒，但尚未在系统设置中填写收件邮箱';
+        dom.remAlertEmailStatus.classList.remove('hidden');
+        dom.remAlertEmailStatus.classList.add('warn');
+      } else {
+        dom.remAlertEmailStatus.textContent = '📧 正在向 ' + targetEmail + ' 发送提醒邮件...';
+        dom.remAlertEmailStatus.classList.remove('hidden');
+        Sync.sendReminderEmail({
+          to: targetEmail,
+          title: task.title,
+          dueDate: task.dueDate || dateKey,
+          dueTime: task.dueTime || '',
+          priority: task.priority || 'P1',
+          note: task.note || ''
+        }).then(function () {
+          dom.remAlertEmailStatus.textContent = '📧 已发送提醒邮件至 ' + targetEmail;
+        }).catch(function (err) {
+          dom.remAlertEmailStatus.textContent = '⚠ 邮件发送未成功：' + err.message;
+          dom.remAlertEmailStatus.classList.add('warn');
+        });
+      }
+    }
+
+    if (ch.popup || ch.sound || ch.email) {
+      dom.remAlertPrio.textContent = task.priority || 'P1';
+      dom.remAlertMeta.textContent = '待办定时提醒 · ' + (task.dueDate || dateKey) + (task.dueTime ? (' ' + task.dueTime) : '');
+      dom.remAlertTitle.textContent = task.title;
+      if (task.note) {
+        dom.remAlertNote.textContent = task.note;
+        dom.remAlertNote.classList.remove('hidden');
+      } else {
+        dom.remAlertNote.classList.add('hidden');
+      }
+      if (!dom.remAlertDialog.open) {
+        dom.remAlertDialog.showModal();
+      }
+    } else {
+      showToast('⏰ 待办提醒：' + task.title, 'warn');
+    }
+  }
+
+  function closeReminderAlert() {
+    if (Reminder) Reminder.stopRepeatingChime();
+    if (dom.remAlertDialog.open) dom.remAlertDialog.close();
+    activeAlertTask = null;
+    activeAlertDateKey = null;
+  }
+
+  function initReminderModule() {
+    if (!Reminder) return;
+    Reminder.startScheduler({
+      getStore: function () { return store; },
+      onFire: handleReminderFire
+    });
+  }
+
   function copyMarkdown() {
     var text = Markdown.generate(selectedDate, currentDay(), buildMarkdownOpts());
     function done() {
@@ -1612,11 +1811,151 @@
       });
     });
 
-    // Inline Cover Pomodoro Toggle (don't navigate away when clicking the timer trigger)
+    // Inline Cover Pomodoro Toggle & Cover "+ 新增待办"
     dom.btnCoverTimerToggle.addEventListener('click', function (e) {
       e.stopPropagation();
       toggleTimer();
     });
+    if (dom.btnCoverNewTodo) {
+      dom.btnCoverNewTodo.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openTodoModal(null, selectedDate);
+      });
+    }
+    if (dom.btnOpenTodoModal) {
+      dom.btnOpenTodoModal.addEventListener('click', function () {
+        openTodoModal(null, selectedDate);
+      });
+    }
+
+    // Todo Add/Edit Modal Events
+    dom.btnCloseTodoModal.addEventListener('click', function () { dom.todoModal.close(); });
+    dom.btnCancelTodoModal.addEventListener('click', function () { dom.todoModal.close(); });
+    dom.todoModal.addEventListener('click', function (e) { if (e.target === dom.todoModal) dom.todoModal.close(); });
+
+    dom.tdChNotify.addEventListener('change', function (e) {
+      if (e.target.checked && Reminder) {
+        Reminder.requestNotificationPermission().then(function (perm) {
+          if (perm === 'denied') showToast('浏览器通知权限已被拒绝，请在地址栏开启', 'warn');
+          else if (perm === 'granted') showToast('浏览器系统通知已授权', 'success');
+        });
+      }
+    });
+
+    dom.tdChEmail.addEventListener('change', function (e) {
+      if (e.target.checked && !(store.settings.notifyEmail || '').trim()) {
+        showToast('提示：请记得在右上角「设置」里填写收件邮箱', 'warn');
+      }
+    });
+
+    dom.btnTodoExportIcs.addEventListener('click', function () {
+      var draft = readTodoModalDraft();
+      if (!draft.title) { showToast('请先填写待办内容', 'warn'); dom.tdInTitle.focus(); return; }
+      if (!draft.dueTime) { showToast('请先选择提醒时间再导出日历', 'warn'); dom.tdInTime.focus(); return; }
+      var icsContent = Reminder.buildIcs(draft, selectedDate);
+      downloadFile((draft.dueDate || selectedDate) + '-' + draft.title.slice(0, 16) + '.ics', icsContent, 'text/calendar;charset=utf-8');
+      showToast('已生成 .ics 日程文件，打开即可写入手机/电脑系统日历', 'success');
+    });
+
+    dom.formTodoModal.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var draft = readTodoModalDraft();
+      if (!draft.title) return;
+
+      var origId = dom.tdInId.value;
+      var origDate = dom.tdInOrigDate.value;
+      var targetDate = draft.dueDate || selectedDate;
+      var targetDay = Storage.ensureDay(store, targetDate);
+
+      if (origId && origDate) {
+        var oldDay = Storage.ensureDay(store, origDate);
+        var existing = oldDay.tasks.find(function (x) { return x.id === origId; });
+        if (existing) {
+          Object.assign(existing, {
+            title: draft.title,
+            dueDate: targetDate,
+            dueTime: draft.dueTime,
+            leadMin: draft.leadMin,
+            priority: draft.priority,
+            est: draft.est,
+            channels: draft.channels,
+            note: draft.note,
+            remindedKey: null,
+            snoozeUntil: null
+          });
+          if (origDate !== targetDate) {
+            oldDay.tasks = oldDay.tasks.filter(function (x) { return x.id !== origId; });
+            if (oldDay.lockedTaskId === origId) oldDay.lockedTaskId = null;
+            targetDay.tasks.unshift(existing);
+          }
+        }
+      } else {
+        var newTask = {
+          id: draft.id,
+          title: draft.title,
+          dueDate: targetDate,
+          dueTime: draft.dueTime,
+          leadMin: draft.leadMin,
+          priority: draft.priority,
+          est: draft.est,
+          donePomos: 0,
+          done: false,
+          channels: draft.channels,
+          note: draft.note,
+          remindedKey: null,
+          snoozeUntil: null,
+          createdAt: targetDate
+        };
+        targetDay.tasks.unshift(newTask);
+        if (!targetDay.lockedTaskId) targetDay.lockedTaskId = newTask.id;
+      }
+
+      persist();
+      dom.todoModal.close();
+      if (targetDate !== selectedDate) {
+        selectDate(targetDate);
+      } else {
+        renderAll();
+      }
+      showToast(origId ? '待办已更新并同步云端' : ('已新增待办' + (draft.dueTime ? ('（⏰ ' + draft.dueTime + ' 提醒）') : '')), 'success');
+    });
+
+    // Strong Reminder Alert Dialog Actions
+    dom.btnRemComplete.addEventListener('click', function () {
+      if (activeAlertTask) {
+        activeAlertTask.done = true;
+        activeAlertTask.snoozeUntil = null;
+        persist();
+        renderAll();
+        showToast('已完成待办：' + activeAlertTask.title, 'success');
+      }
+      closeReminderAlert();
+    });
+
+    dom.btnRemSnooze5.addEventListener('click', function () {
+      if (activeAlertTask) {
+        activeAlertTask.snoozeUntil = Date.now() + 5 * 60000;
+        activeAlertTask.remindedKey = null;
+        persist();
+        renderAll();
+        showToast('已推迟 5 分钟后再次提醒');
+      }
+      closeReminderAlert();
+    });
+
+    dom.btnRemSnooze15.addEventListener('click', function () {
+      if (activeAlertTask) {
+        activeAlertTask.snoozeUntil = Date.now() + 15 * 60000;
+        activeAlertTask.remindedKey = null;
+        persist();
+        renderAll();
+        showToast('已推迟 15 分钟后再次提醒');
+      }
+      closeReminderAlert();
+    });
+
+    dom.btnRemDismiss.addEventListener('click', closeReminderAlert);
+    dom.remAlertDialog.addEventListener('cancel', closeReminderAlert);
 
     // Inline Cover "今日吃什么" Quick-Roll & Quick-Eat (don't navigate away)
     dom.btnCoverFoodRoll.addEventListener('click', function (e) {
@@ -1918,15 +2257,16 @@
     dom.btnHudReset.addEventListener('click', resetTimer);
     dom.btnHudSkip.addEventListener('click', function () { completePhase(true); });
 
-    // Cloud Sync Pill & Settings Sync Actions
+    // Cloud Sync Pill & Smart 5-Second Auto-Sync Actions
     function renderSyncUI(st) {
       if (!dom.btnSyncPill) return;
       dom.btnSyncPill.classList.remove('synced', 'syncing', 'error');
+      var auto5s = store.settings.autoSync5s !== false;
       if (st.status === 'synced') {
         dom.btnSyncPill.classList.add('synced');
-        dom.syncPillText.textContent = '☁ 已同步';
         var tStr = st.lastSyncAt ? formatHHMM(new Date(st.lastSyncAt)) : '';
-        dom.syncStatusDesc.textContent = '☁ 云端已连接（最近同步 ' + (tStr || '刚刚') + '），手机与电脑修改将自动双向同步。';
+        dom.syncPillText.textContent = (auto5s ? '☁ 5s同步' : '☁ 已同步') + (tStr ? (' · ' + tStr) : '');
+        dom.syncStatusDesc.textContent = '☁ 云端已连接（最近同步 ' + (tStr || '刚刚') + '），网页设置与待办变动将自动上传，前台每 5 秒同步更新。';
       } else if (st.status === 'syncing') {
         dom.btnSyncPill.classList.add('syncing');
         dom.syncPillText.textContent = '同步中...';
@@ -1936,48 +2276,122 @@
         dom.syncStatusDesc.textContent = '⚠ ' + (st.lastError || '云端同步失败，当前数据已安全保存在本地。');
       } else {
         dom.syncPillText.textContent = '本地存储';
-        dom.syncStatusDesc.textContent = '在 Cloudflare Pages 绑定 AETHER_KV 与 SYNC_PASSPHRASE 后，输入口令即可在手机与电脑间实时同步所有待办、番茄与复盘。';
+        dom.syncStatusDesc.textContent = '连接同步口令后，网页所有设置与待办变动将自动上传云端，前台每 5 秒检查更新（无改动不消耗 KV 写入额度）。';
       }
     }
 
-    function applyCloudDataIfPresent(res) {
-      if (res && !res.empty && res.data && res.data.days) {
+    function applyCloudDataIfPresent(res, silent) {
+      if (res && !res.empty && !res.unchanged && res.data && res.data.days) {
         var cloudTs = Number(res.updatedAt) || 0;
         var localTs = Number(store.updatedAt) || 0;
-        if (store.isDemo || cloudTs >= localTs) {
+        if (store.isDemo || cloudTs > localTs) {
           store = Storage.parseImportJSON(JSON.stringify(res.data));
           store.updatedAt = cloudTs || Date.now();
           Storage.save(store);
           applyTheme(store.settings.theme);
+          if (dom.cfgNotifyEmail && document.activeElement !== dom.cfgNotifyEmail) {
+            dom.cfgNotifyEmail.value = store.settings.notifyEmail || '';
+          }
+          if (dom.cfgAutoSync5s) dom.cfgAutoSync5s.checked = store.settings.autoSync5s !== false;
           selectedEventId = store.worldEvents[0] ? store.worldEvents[0].id : null;
           renderAll();
+          if (!silent) showToast('已从云端同步最新数据', 'success');
           return true;
         }
       }
       return false;
     }
 
+    function refreshAutoSyncLoop() {
+      if (!Sync) return;
+      var cfg = Sync.loadConfig();
+      if (cfg.enabled && cfg.passphrase && store.settings.autoSync5s !== false && Sync.isCloudCapable()) {
+        Sync.startAutoSync();
+      } else {
+        Sync.stopAutoSync();
+      }
+    }
+
     if (Sync) {
       Sync.onStatusChange(renderSyncUI);
+      Sync.onRemoteUpdate(function (res) {
+        // Silently apply newer data from another device every 5s!
+        applyCloudDataIfPresent(res, true);
+      });
+
       var syncCfg = Sync.loadConfig();
       if (dom.cfgSyncPass && syncCfg.passphrase) dom.cfgSyncPass.value = syncCfg.passphrase;
+      if (dom.cfgAutoSync5s) dom.cfgAutoSync5s.checked = store.settings.autoSync5s !== false;
+      if (dom.cfgNotifyEmail) dom.cfgNotifyEmail.value = store.settings.notifyEmail || '';
       renderSyncUI(Sync.getState());
 
       dom.btnSyncPill.addEventListener('click', function () {
         dom.btnOpenSettings.click();
       });
 
+      dom.cfgAutoSync5s.addEventListener('change', function (e) {
+        store.settings.autoSync5s = e.target.checked;
+        persist();
+        refreshAutoSyncLoop();
+        renderSyncUI(Sync.getState());
+        showToast(e.target.checked ? '已开启前台每 5 秒自动云端同步' : '已暂停 5 秒自动轮询（改动仍会自动上传）');
+      });
+
+      dom.btnSaveEmail.addEventListener('click', function () {
+        var email = (dom.cfgNotifyEmail.value || '').trim();
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          showToast('请输入正确的邮箱格式', 'warn');
+          return;
+        }
+        store.settings.notifyEmail = email;
+        persist();
+        showToast(email ? '提醒邮箱已保存并同步至云端' : '已清空提醒邮箱', 'success');
+      });
+
+      dom.btnTestEmail.addEventListener('click', function () {
+        var email = (dom.cfgNotifyEmail.value || store.settings.notifyEmail || '').trim();
+        if (!email) { showToast('请先填写收件邮箱', 'warn'); dom.cfgNotifyEmail.focus(); return; }
+        store.settings.notifyEmail = email;
+        persist();
+        dom.btnTestEmail.disabled = true;
+        Sync.sendReminderEmail({
+          to: email,
+          title: '这是一封来自 AETHER HUB 的测试提醒邮件',
+          dueDate: Storage.todayKey(),
+          dueTime: formatHHMM(new Date()),
+          priority: 'P1',
+          note: '当你收到这封邮件，说明你的 Cloudflare + Resend 邮件提醒通道已经完全打通！'
+        }).then(function () {
+          showToast('测试邮件已发送至 ' + email + '，请查收', 'success');
+        }).catch(function (err) {
+          showToast(err.message, 'warn');
+        }).finally(function () {
+          dom.btnTestEmail.disabled = false;
+        });
+      });
+
+      dom.btnReqNotify.addEventListener('click', function () {
+        if (!Reminder) return;
+        Reminder.requestNotificationPermission().then(function (perm) {
+          if (perm === 'granted') showToast('浏览器系统通知权限已开启！', 'success');
+          else if (perm === 'denied') showToast('通知权限被拒绝，请在浏览器站点设置中允许通知', 'warn');
+          else showToast('当前浏览器不支持系统通知', 'warn');
+        });
+      });
+
       dom.btnSyncConnect.addEventListener('click', function () {
         var pass = (dom.cfgSyncPass.value || '').trim();
         if (!pass) { showToast('请输入同步口令', 'warn'); return; }
-        Sync.pull(pass).then(function (res) {
+        Sync.pull(pass, 0).then(function (res) {
           if (res.empty) {
             return Sync.pushNow(store, pass).then(function () {
-              showToast('云端首次初始化成功，已上传当前数据', 'success');
+              refreshAutoSyncLoop();
+              showToast('云端首次初始化成功，已开启每 5 秒自动同步', 'success');
             });
           }
-          var replaced = applyCloudDataIfPresent(res);
-          showToast(replaced ? '已连接云端并拉取最新数据' : '已连接云端（本地版本更新，正在上传）', 'success');
+          var replaced = applyCloudDataIfPresent(res, true);
+          refreshAutoSyncLoop();
+          showToast(replaced ? '已连接云端并拉取最新数据（5s自动同步中）' : '已连接云端，正在同步本地最新改动', 'success');
           if (!replaced) return Sync.pushNow(store, pass);
         }).catch(function (err) {
           showToast(err.message, 'warn');
@@ -1987,7 +2401,7 @@
       dom.btnSyncPull.addEventListener('click', function () {
         var pass = (dom.cfgSyncPass.value || Sync.loadConfig().passphrase || '').trim();
         if (!pass) { showToast('请先输入同步口令', 'warn'); return; }
-        Sync.pull(pass).then(function (res) {
+        Sync.pull(pass, 0).then(function (res) {
           if (res.empty) { showToast('云端暂无历史数据'); return; }
           store = Storage.parseImportJSON(JSON.stringify(res.data));
           store.updatedAt = res.updatedAt || Date.now();
@@ -2004,7 +2418,7 @@
         store.updatedAt = Date.now();
         Storage.save(store);
         Sync.pushNow(store, pass).then(function () {
-          showToast('已将当前数据上传到 Cloudflare KV', 'success');
+          showToast('已将当前设置与全部数据上传至 Cloudflare KV', 'success');
         }).catch(function (err) { showToast(err.message, 'warn'); });
       });
 
@@ -2014,13 +2428,14 @@
         showToast('已断开云端同步，切换回纯本地存储');
       });
 
-      // Auto-pull silently on startup if already connected
+      // Auto-pull & launch 5s smart sync loop on startup if already connected
       if (syncCfg.enabled && syncCfg.passphrase && Sync.isCloudCapable()) {
-        Sync.pull(syncCfg.passphrase).then(function (res) {
-          if (applyCloudDataIfPresent(res)) {
-            showToast('已从云端同步最新数据', 'success');
-          }
-        }).catch(function () {});
+        Sync.pull(syncCfg.passphrase, 0).then(function (res) {
+          applyCloudDataIfPresent(res, true);
+          refreshAutoSyncLoop();
+        }).catch(function () {
+          refreshAutoSyncLoop();
+        });
       }
     }
 
@@ -2030,6 +2445,8 @@
       dom.cfgLongMin.value = store.settings.longBreakMin;
       dom.cfgAutoStartBreak.checked = Boolean(store.settings.autoStartBreak);
       dom.cfgSoundChime.checked = Boolean(store.settings.soundChime);
+      if (dom.cfgAutoSync5s) dom.cfgAutoSync5s.checked = store.settings.autoSync5s !== false;
+      if (dom.cfgNotifyEmail) dom.cfgNotifyEmail.value = store.settings.notifyEmail || '';
       dom.settingsDialog.showModal();
     });
     dom.btnCloseSettings.addEventListener('click', function () { dom.settingsDialog.close(); });
@@ -2077,12 +2494,12 @@
       var isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (e.key === 'Escape') {
         if (!dom.hudOverlay.classList.contains('hidden')) { dom.hudOverlay.classList.add('hidden'); return; }
-        if (!dom.settingsDialog.open && !dom.addEventDialog.open && !dom.addNewsDialog.open && !dom.addFoodDialog.open && activeView !== 'cover') {
+        if (!dom.settingsDialog.open && !dom.addEventDialog.open && !dom.addNewsDialog.open && !dom.addFoodDialog.open && !dom.todoModal.open && !dom.remAlertDialog.open && activeView !== 'cover') {
           switchView('cover');
         }
         return;
       }
-      if (isTyping || dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open) return;
+      if (isTyping || dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open || dom.todoModal.open || dom.remAlertDialog.open) return;
       if (e.code === 'Space') { e.preventDefault(); toggleTimer(); }
       else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); dom.hudOverlay.classList.toggle('hidden'); }
       else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetTimer(); }
@@ -2110,6 +2527,7 @@
     initFoodModule();
     bindEvents();
     startClock();
+    initReminderModule();
     loadHistoryForDate(selectedDate, false);
     switchView('cover');
     renderAll();

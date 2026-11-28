@@ -74,3 +74,18 @@ git push -u origin main
 - 你的 `SYNC_PASSPHRASE` 口令仅保存在 Cloudflare 服务端加密环境变量中，不会出现在任何前端源码或 Git 仓库里；服务端使用 Web Crypto `SHA-256` 常量时间比对校验。
 - 陌生人即使打开你的域名，也只能看到本地默认的演示/空白界面，无法读取或修改你的云端 KV 数据。
 - 本项目依然 100% 兼容本地双击 `index.html` 离线使用。
+
+---
+
+## 第六步（可选）：1 分钟开启待办「邮件提醒」（Resend 免费 100 封/天）
+
+如果你希望待办到点时自动给自己发一封提醒邮件：
+
+1. 注册免费 [Resend](https://resend.com/) 账号 → 进入 **API Keys** → 点击 **Create API Key** 复制密钥（`re_...`）。
+2. 打开 Cloudflare Pages 项目 → **Settings → Variables and Secrets** → 添加：
+   - **Type**：Secret，**Variable name**：`RESEND_API_KEY`，**Value**：填入刚才复制的 `re_...` 密钥。
+   - （可选）如已在 Resend 验证你的域名 `033330.xyz`，再添加一个普通变量 `RESEND_FROM`，值填 `AETHER HUB <remind@033330.xyz>`（未验证域名时默认用 Resend 自带测试发件人，仅支持发给你注册 Resend 时用的邮箱）。
+3. 在 **Deployments** 中对最新部署点一次 **Retry deployment** 生效。
+4. 打开 https://kb.033330.xyz/ → 点击右上角 **⚙️ 设置** → 在「提醒邮箱」栏填入你的邮箱 → 点 **「发送测试邮件」** 验证通过即可！
+   - 无需配置邮件时，新建待办弹窗里的 **「📅 导出 .ics 加入系统日历」** 也能把定时提醒直接写入 iPhone / 安卓 / 电脑日历，关闭浏览器也能准时响铃。
+
