@@ -67,7 +67,9 @@
       includeBriefing: true,
       ambientVolume: 35,
       notifyEmail: 'q13732354249@gmail.com',
-      autoSync5s: true
+      autoSync5s: true,
+      ratesPinned: ['USD', 'HKD', 'EUR', 'GBP', 'JPY', 'BTC', 'USDT'],
+      ratesColorMode: 'cn' // 'cn' (红涨绿跌) | 'intl' (绿涨红跌)
     };
   }
 
@@ -229,6 +231,12 @@
     parsed.settings = Object.assign(defaultSettings(), parsed.settings || {});
     if (!parsed.settings.notifyEmail) {
       parsed.settings.notifyEmail = 'q13732354249@gmail.com';
+    }
+    if (!Array.isArray(parsed.settings.ratesPinned) || parsed.settings.ratesPinned.length === 0) {
+      parsed.settings.ratesPinned = ['USD', 'HKD', 'EUR', 'GBP', 'JPY', 'BTC', 'USDT'];
+    }
+    if (parsed.settings.ratesColorMode !== 'intl') {
+      parsed.settings.ratesColorMode = 'cn';
     }
     if (!Array.isArray(parsed.news) || parsed.news.length === 0) {
       parsed.news = defaultNewsList();

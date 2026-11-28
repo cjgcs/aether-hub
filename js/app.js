@@ -17,6 +17,7 @@
   var World = window.Aether.World;
   var News = window.Aether.News;
   var Food = window.Aether.Food;
+  var Rates = window.Aether.Rates;
 
   var DIAL_RADIUS = 96;
   var DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS;
@@ -64,6 +65,13 @@
   // Active Reminder Alert State
   var activeAlertTask = null;
   var activeAlertDateKey = null;
+
+  // Real-Time Rates UI State
+  var ratesFilter = 'all'; // 'all' | 'fiat' | 'crypto' | 'pinned'
+  var ratesSearch = '';
+  var convAssetCode = 'USD';
+  var convDirection = 'toCny'; // 'toCny' | 'fromCny'
+  var ratesPollTimer = null;
 
   // Timer State
   var timer = {
@@ -138,6 +146,23 @@
     dom.coverMealB = $('cover-meal-b');
     dom.coverMealL = $('cover-meal-l');
     dom.coverMealD = $('cover-meal-d');
+
+    // Real-Time Rates (Cover Strip + View 6)
+    dom.btnCoverRatesOpen = $('btn-cover-rates-open');
+    dom.btnCoverRatesMore = $('btn-cover-rates-more');
+    dom.btnCoverRatesRefresh = $('btn-cover-rates-refresh');
+    dom.coverRatesDot = $('cover-rates-dot');
+    dom.coverRatesStrip = $('cover-rates-strip');
+    dom.ratesStatusBadge = $('rates-status-badge');
+    dom.btnRatesRefresh = $('btn-rates-refresh');
+    dom.convAssetSelect = $('conv-asset-select');
+    dom.convUnitHint = $('conv-unit-hint');
+    dom.convUsdHint = $('conv-usd-hint');
+    dom.convForeignInput = $('conv-foreign-input');
+    dom.convCnyInput = $('conv-cny-input');
+    dom.btnConvSwap = $('btn-conv-swap');
+    dom.ratesSearch = $('rates-search');
+    dom.ratesCardGrid = $('rates-card-grid');
 
     // View 1: Workspace
     dom.kpiFocusMins = $('kpi-focus-mins');
@@ -403,7 +428,7 @@
   }
 
   function switchView(viewName) {
-    var valid = ['cover', 'workspace', 'world', 'news', 'almanac', 'food'];
+    var valid = ['cover', 'workspace', 'world', 'news', 'almanac', 'food', 'rates'];
     if (valid.indexOf(viewName) === -1) viewName = 'cover';
     activeView = viewName;
 
@@ -431,6 +456,7 @@
     else if (viewName === 'news') renderNewsView();
     else if (viewName === 'almanac') renderAlmanacView();
     else if (viewName === 'food') renderFoodView(true);
+    else if (viewName === 'rates') renderRatesView();
 
     renderMiniPomoPill();
   }
@@ -757,6 +783,7 @@
     });
 
     renderCoverFoodCard();
+    renderCoverRatesStrip();
   }
 
   function renderCoverFoodCard() {
@@ -1419,6 +1446,7 @@
     if (activeView === 'news') renderNewsView();
     if (activeView === 'almanac') renderAlmanacView();
     if (activeView === 'food') renderFoodView(false);
+    if (activeView === 'rates') renderRatesView();
     if (Food) {
       var curSlot = Food.getCurrentSlot();
       if (dom.navFoodLabel) dom.navFoodLabel.textContent = curSlot.title;
@@ -1719,6 +1747,231 @@
     activeAlertDateKey = null;
   }
 
+  /* ========================================================================
+     VIEW 6: Real-Time Fiat & Crypto CNY Rates Ticker & Bidirectional Converter
+     ======================================================================== */
+
+  function applyRatesColorMode() {
+    var mode = store.settings.ratesColorMode === 'intl' ? 'intl' : 'cn';
+    document.documentElement.dataset.ratesColor = mode;
+    document.querySelectorAll('.rc-tab').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.rcmode === mode);
+    });
+  }
+
+  function populateConverterSelect() {
+    if (!Rates || !dom.convAssetSelect) return;
+    var fiatOpts = Rates.ASSETS.filter(function (a) { return a.type === 'fiat'; })
+      .map(function (a) { return '<option value="' + a.code + '">' + a.code + ' · ' + a.name + '</option>'; }).join('');
+    var cryptoOpts = Rates.ASSETS.filter(function (a) { return a.type === 'crypto'; })
+      .map(function (a) { return '<option value="' + a.code + '">' + a.code + ' · ' + a.name + '</option>'; }).join('');
+    dom.convAssetSelect.innerHTML =
+      '<optgroup label="法定货币 (Fiat)">' + fiatOpts + '</optgroup>' +
+      '<optgroup label="虚拟币 (Crypto)">' + cryptoOpts + '</optgroup>';
+    dom.convAssetSelect.value = convAssetCode;
+  }
+
+  function updateConverter(sourceSide) {
+    if (!Rates || !dom.convForeignInput || !dom.convCnyInput) return;
+    var asset = Rates.getAsset(convAssetCode);
+    var snap = Rates.getSnapshot();
+    var info = snap.rates[asset.code] || { cny: asset.defaultRate, usd: asset.defaultUsd || 1, change24h: null };
+    var ratePerUnit = info.cny || asset.defaultRate;
+
+    var unitPrefix = asset.unit > 1 ? (asset.unit + ' ' + asset.code) : ('1 ' + asset.code);
+    dom.convUnitHint.textContent = unitPrefix + ' = ¥' + Rates.formatCnyPrice(asset, ratePerUnit);
+    if (asset.type === 'crypto' && info.usd > 0) {
+      dom.convUsdHint.textContent = '≈ $' + info.usd.toLocaleString('en-US', { maximumFractionDigits: info.usd >= 100 ? 0 : 4 }) + ' USD';
+    } else {
+      dom.convUsdHint.textContent = '1 CNY ≈ ' + (1 / ratePerUnit).toFixed(ratePerUnit < 0.1 ? 2 : 4) + ' ' + asset.code;
+    }
+
+    if (sourceSide === 'cny') {
+      var cnyAmt = Number(dom.convCnyInput.value);
+      if (!isNaN(cnyAmt) && ratePerUnit > 0) {
+        var res = cnyAmt / ratePerUnit;
+        dom.convForeignInput.value = res >= 100 ? res.toFixed(2) : (res >= 1 ? res.toFixed(4) : res.toFixed(6));
+      }
+    } else {
+      var fAmt = Number(dom.convForeignInput.value);
+      if (!isNaN(fAmt)) {
+        var cnyRes = fAmt * ratePerUnit;
+        dom.convCnyInput.value = cnyRes >= 100 ? cnyRes.toFixed(2) : cnyRes.toFixed(4);
+      }
+    }
+  }
+
+  function formatChangeBadge(chg) {
+    if (typeof chg !== 'number' || isNaN(chg) || Math.abs(chg) < 0.005) return '';
+    var cls = chg >= 0 ? 'up' : 'down';
+    var sign = chg >= 0 ? '+' : '';
+    return '<span class="rt-chg mono ' + cls + '">' + sign + chg.toFixed(2) + '%</span>';
+  }
+
+  function renderCoverRatesStrip() {
+    if (!Rates || !dom.coverRatesStrip) return;
+    var snap = Rates.getSnapshot();
+    if (dom.coverRatesDot) dom.coverRatesDot.classList.toggle('live', Boolean(snap.live));
+
+    var pinned = Array.isArray(store.settings.ratesPinned) && store.settings.ratesPinned.length
+      ? store.settings.ratesPinned
+      : Rates.DEFAULT_PINNED;
+
+    dom.coverRatesStrip.innerHTML = '';
+    pinned.forEach(function (code) {
+      var asset = Rates.getAsset(code);
+      if (!asset) return;
+      var info = snap.rates[code] || { cny: asset.defaultRate, change24h: null };
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'rate-ticker-chip ' + asset.type;
+      var codeLabel = asset.unit > 1 ? (asset.unit + ' ' + asset.code) : asset.code;
+      chip.title = asset.name + ' (' + codeLabel + ') 兑人民币，点击进入双向换算';
+      chip.innerHTML =
+        '<span class="rt-code mono">' + Markdown.escapeHtml(codeLabel) + '</span>' +
+        '<span class="rt-price mono">¥' + Markdown.escapeHtml(Rates.formatCnyPrice(asset, info.cny)) + '</span>' +
+        formatChangeBadge(info.change24h);
+      chip.addEventListener('click', function () {
+        convAssetCode = asset.code;
+        if (dom.convAssetSelect) dom.convAssetSelect.value = asset.code;
+        dom.convForeignInput.value = String(asset.unit > 1 ? asset.unit : (asset.code === 'BTC' ? 1 : 100));
+        switchView('rates');
+      });
+      dom.coverRatesStrip.appendChild(chip);
+    });
+  }
+
+  function renderRatesView() {
+    if (!Rates || !dom.ratesCardGrid) return;
+    applyRatesColorMode();
+    var snap = Rates.getSnapshot();
+
+    if (snap.live && snap.updatedAt) {
+      var dt = new Date(snap.updatedAt);
+      var tStr = Storage.pad2(dt.getHours()) + ':' + Storage.pad2(dt.getMinutes()) + ':' + Storage.pad2(dt.getSeconds());
+      dom.ratesStatusBadge.textContent = '实时行情 · ' + tStr + ' · 30s自动更新';
+      dom.ratesStatusBadge.classList.add('live');
+    } else if (snap.updatedAt) {
+      dom.ratesStatusBadge.textContent = '最近缓存 · 点击刷新获取最新';
+      dom.ratesStatusBadge.classList.remove('live');
+    } else {
+      dom.ratesStatusBadge.textContent = '参考汇率 · 正在同步实时源';
+      dom.ratesStatusBadge.classList.remove('live');
+    }
+
+    if (dom.convAssetSelect) dom.convAssetSelect.value = convAssetCode;
+    updateConverter(convDirection === 'fromCny' ? 'cny' : 'foreign');
+
+    document.querySelectorAll('.rf-pill').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.rf === ratesFilter);
+    });
+
+    var pinnedSet = {};
+    (store.settings.ratesPinned || Rates.DEFAULT_PINNED).forEach(function (c) { pinnedSet[c] = true; });
+    var kw = ratesSearch.trim().toLowerCase();
+
+    var list = Rates.ASSETS.filter(function (a) {
+      if (ratesFilter === 'fiat' && a.type !== 'fiat') return false;
+      if (ratesFilter === 'crypto' && a.type !== 'crypto') return false;
+      if (ratesFilter === 'pinned' && !pinnedSet[a.code]) return false;
+      if (kw && (a.code + ' ' + a.name + ' ' + a.en).toLowerCase().indexOf(kw) === -1) return false;
+      return true;
+    });
+
+    dom.ratesCardGrid.innerHTML = '';
+    if (!list.length) {
+      dom.ratesCardGrid.innerHTML = '<div class="todo-empty" style="grid-column:1/-1"><span class="mono">NO CURRENCY</span>未找到匹配的币种</div>';
+      return;
+    }
+
+    list.forEach(function (asset) {
+      var info = snap.rates[asset.code] || { cny: asset.defaultRate, usd: asset.defaultUsd || 0, change24h: null };
+      var isPinned = Boolean(pinnedSet[asset.code]);
+      var isSel = asset.code === convAssetCode;
+      var unitLabel = asset.unit > 1 ? (asset.unit + ' ' + asset.code + ' 兑人民币') : ('1 ' + asset.code + ' 兑人民币');
+
+      var card = document.createElement('article');
+      card.className = 'rate-card ' + asset.type + (isSel ? ' selected' : '');
+      card.innerHTML =
+        '<div class="rc-top">' +
+          '<div class="rc-id">' +
+            '<span class="rc-badge">' + Markdown.escapeHtml(asset.badge) + '</span>' +
+            '<div><div class="rc-name">' + Markdown.escapeHtml(asset.name) + '</div><div class="rc-sub mono">' + Markdown.escapeHtml(asset.code) + '</div></div>' +
+          '</div>' +
+          '<button type="button" class="rc-star' + (isPinned ? ' pinned' : '') + '" title="' + (isPinned ? '已置顶大封面（点击取消）' : '置顶到大封面行情条') + '">' + (isPinned ? '★' : '☆') + '</button>' +
+        '</div>' +
+        '<div class="rc-price-row">' +
+          '<span class="rc-price mono">¥' + Markdown.escapeHtml(Rates.formatCnyPrice(asset, info.cny)) + '</span>' +
+          (asset.type === 'fiat'
+            ? '<span class="rt-chg fx">实时牌价</span>'
+            : formatChangeBadge(info.change24h)) +
+        '</div>' +
+        '<div class="rc-foot">' +
+          '<span class="rc-unit mono">' + Markdown.escapeHtml(unitLabel) + '</span>' +
+          (asset.type === 'crypto' && info.usd > 0
+            ? '<span class="mono">$' + info.usd.toLocaleString('en-US', { maximumFractionDigits: info.usd >= 100 ? 0 : 4 }) + '</span>'
+            : '<span class="mono">1 CNY ≈ ' + (1 / info.cny).toFixed(info.cny < 0.1 ? 1 : 3) + '</span>') +
+        '</div>';
+
+      card.querySelector('.rc-star').addEventListener('click', function (e) {
+        e.stopPropagation();
+        var arr = (store.settings.ratesPinned || Rates.DEFAULT_PINNED).slice();
+        var idx = arr.indexOf(asset.code);
+        if (idx >= 0) {
+          if (arr.length <= 1) { showToast('大封面行情条至少保留 1 个币种', 'warn'); return; }
+          arr.splice(idx, 1);
+        } else {
+          arr.push(asset.code);
+        }
+        store.settings.ratesPinned = arr;
+        persist();
+        renderRatesView();
+        renderCoverRatesStrip();
+        showToast(idx >= 0 ? ('已取消置顶 ' + asset.name) : ('已置顶 ' + asset.name + ' 到大封面行情条'), 'success');
+      });
+
+      card.addEventListener('click', function () {
+        convAssetCode = asset.code;
+        dom.convAssetSelect.value = asset.code;
+        dom.convForeignInput.value = String(asset.unit > 1 ? asset.unit : (asset.code === 'BTC' ? 1 : 100));
+        convDirection = 'toCny';
+        renderRatesView();
+      });
+
+      dom.ratesCardGrid.appendChild(card);
+    });
+  }
+
+  function triggerRatesRefresh(manual) {
+    if (!Rates) return;
+    if (manual && dom.btnRatesRefresh) dom.btnRatesRefresh.disabled = true;
+    Rates.refresh().then(function () {
+      renderCoverRatesStrip();
+      if (activeView === 'rates') renderRatesView();
+      if (manual) showToast('实时汇率与虚拟币行情已更新', 'success');
+    }).catch(function () {
+      if (manual) showToast('当前离线或行情源波动，继续展示最近缓存汇率', 'warn');
+    }).finally(function () {
+      if (manual && dom.btnRatesRefresh) dom.btnRatesRefresh.disabled = false;
+    });
+  }
+
+  function initRatesModule() {
+    if (!Rates) return;
+    applyRatesColorMode();
+    populateConverterSelect();
+    renderCoverRatesStrip();
+    triggerRatesRefresh(false);
+
+    if (ratesPollTimer) clearInterval(ratesPollTimer);
+    ratesPollTimer = setInterval(function () {
+      if (document.visibilityState === 'hidden') return;
+      if (activeView === 'cover' || activeView === 'rates') {
+        triggerRatesRefresh(false);
+      }
+    }, 30000);
+  }
+
   function initReminderModule() {
     if (!Reminder) return;
     Reminder.startScheduler({
@@ -1810,6 +2063,81 @@
         }
       });
     });
+
+    // Real-Time Rates Events (Cover Ticker Strip + View 6 Converter & Filters)
+    if (dom.btnCoverRatesOpen) dom.btnCoverRatesOpen.addEventListener('click', function () { switchView('rates'); });
+    if (dom.btnCoverRatesMore) dom.btnCoverRatesMore.addEventListener('click', function () { switchView('rates'); });
+    if (dom.btnCoverRatesRefresh) dom.btnCoverRatesRefresh.addEventListener('click', function () { triggerRatesRefresh(true); });
+    if (dom.btnRatesRefresh) dom.btnRatesRefresh.addEventListener('click', function () { triggerRatesRefresh(true); });
+
+    document.querySelectorAll('.rc-tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        store.settings.ratesColorMode = b.dataset.rcmode === 'intl' ? 'intl' : 'cn';
+        applyRatesColorMode();
+        persist();
+        renderCoverRatesStrip();
+        renderRatesView();
+      });
+    });
+
+    if (dom.convAssetSelect) {
+      dom.convAssetSelect.addEventListener('change', function (e) {
+        convAssetCode = e.target.value;
+        var a = Rates.getAsset(convAssetCode);
+        dom.convForeignInput.value = String(a.unit > 1 ? a.unit : (a.code === 'BTC' ? 1 : 100));
+        convDirection = 'toCny';
+        renderRatesView();
+      });
+    }
+    if (dom.convForeignInput) {
+      dom.convForeignInput.addEventListener('input', function () {
+        convDirection = 'toCny';
+        updateConverter('foreign');
+      });
+    }
+    if (dom.convCnyInput) {
+      dom.convCnyInput.addEventListener('input', function () {
+        convDirection = 'fromCny';
+        updateConverter('cny');
+      });
+    }
+    if (dom.btnConvSwap) {
+      dom.btnConvSwap.addEventListener('click', function () {
+        convDirection = convDirection === 'toCny' ? 'fromCny' : 'toCny';
+        if (convDirection === 'fromCny') {
+          dom.convCnyInput.focus();
+          dom.convCnyInput.select();
+        } else {
+          dom.convForeignInput.focus();
+          dom.convForeignInput.select();
+        }
+        updateConverter(convDirection === 'fromCny' ? 'cny' : 'foreign');
+      });
+    }
+    document.querySelectorAll('.conv-preset-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var amt = b.dataset.amt;
+        if (convDirection === 'fromCny') {
+          dom.convCnyInput.value = amt;
+          updateConverter('cny');
+        } else {
+          dom.convForeignInput.value = amt;
+          updateConverter('foreign');
+        }
+      });
+    });
+    document.querySelectorAll('.rf-pill').forEach(function (b) {
+      b.addEventListener('click', function () {
+        ratesFilter = b.dataset.rf;
+        renderRatesView();
+      });
+    });
+    if (dom.ratesSearch) {
+      dom.ratesSearch.addEventListener('input', function (e) {
+        ratesSearch = e.target.value;
+        renderRatesView();
+      });
+    }
 
     // Inline Cover Pomodoro Toggle & Cover "+ 新增待办"
     dom.btnCoverTimerToggle.addEventListener('click', function (e) {
@@ -2510,6 +2838,7 @@
       else if (e.key === '3') switchView('news');
       else if (e.key === '4') switchView('almanac');
       else if (e.key === '5') switchView('food');
+      else if (e.key === '6') switchView('rates');
     });
   }
 
@@ -2528,6 +2857,7 @@
     bindEvents();
     startClock();
     initReminderModule();
+    initRatesModule();
     loadHistoryForDate(selectedDate, false);
     switchView('cover');
     renderAll();
