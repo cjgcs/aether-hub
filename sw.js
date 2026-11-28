@@ -1,24 +1,14 @@
 /* ==========================================================================
-   AETHER HUB // Lightweight PWA Service Worker
-   Caches static shell for instant mobile launch; never intercepts /api/sync.
+   AETHER HUB // Lightweight PWA Service Worker (v4 — No-Stale-Cache Revalidation)
+   Always revalidates shell assets with { cache: 'no-cache' } so updates take effect immediately.
    ========================================================================== */
 
-const CACHE_NAME = 'aether-hub-shell-v3';
+const CACHE_NAME = 'aether-hub-shell-v4';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/assets/icon.svg',
-  '/css/styles.css',
-  '/js/almanac.js',
-  '/js/world.js',
-  '/js/news.js',
-  '/js/food.js',
-  '/js/storage.js',
-  '/js/sync.js',
-  '/js/audio.js',
-  '/js/markdown.js',
-  '/js/app.js'
+  '/assets/icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -42,14 +32,13 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never cache cloud sync API or external live feeds
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
     return;
   }
 
-  // Network-first with cache fallback so updates arrive immediately while staying offline-safe
+  // Always revalidate against origin (bypassing stale 4h browser HTTP cache), fall back to SW cache offline
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
