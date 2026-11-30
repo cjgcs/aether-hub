@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130d">
+  <link rel="stylesheet" href="css/styles.css?v=20261130e">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -255,7 +255,13 @@
             </div>
 
             <div class="cover-todo-preview">
-              <div class="cover-sec-lbl">今日重点待办与进度</div>
+              <div class="cover-sec-head">
+                <span class="cover-sec-lbl">全部待办与进度 <em class="mono" id="cover-todo-total">(0)</em></span>
+                <div class="cover-scope-pills" role="group" aria-label="封面待办范围">
+                  <button type="button" class="cover-scope-btn active" data-cover-scope="all">全部</button>
+                  <button type="button" class="cover-scope-btn" data-cover-scope="day">仅今日</button>
+                </div>
+              </div>
               <ul class="cover-todo-list" id="cover-todo-list"></ul>
             </div>
           </div>
@@ -489,13 +495,17 @@
             <div class="panel-header">
               <div class="panel-title-group">
                 <span class="panel-badge badge-red mono">02</span>
-                <h2 class="panel-title">今日待办</h2>
+                <h2 class="panel-title" id="todo-panel-title">全部待办</h2>
                 <span class="badge-count mono" id="todo-count-badge">0</span>
               </div>
               <div class="todo-head-right">
+                <div class="todo-scope-tabs" role="tablist" aria-label="日期范围">
+                  <button type="button" class="scope-tab active" data-scope="all">全部日期</button>
+                  <button type="button" class="scope-tab" data-scope="day">仅当前日</button>
+                </div>
                 <div class="filter-tabs" role="tablist" aria-label="任务筛选">
                   <button type="button" class="filter-tab active" data-filter="all">全部</button>
-                  <button type="button" class="filter-tab" data-filter="active">待办</button>
+                  <button type="button" class="filter-tab" data-filter="active">未完成</button>
                   <button type="button" class="filter-tab" data-filter="done">已完成</button>
                 </div>
                 <button type="button" class="btn-primary btn-xs btn-new-todo" id="btn-open-todo-modal">+ 新增待办</button>
@@ -1606,17 +1616,17 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130d"></script>
-  <script defer src="js/world.js?v=20261130d"></script>
-  <script defer src="js/news.js?v=20261130d"></script>
-  <script defer src="js/food.js?v=20261130d"></script>
-  <script defer src="js/rates.js?v=20261130d"></script>
-  <script defer src="js/weather.js?v=20261130d"></script>
-  <script defer src="js/storage.js?v=20261130d"></script>
-  <script defer src="js/sync.js?v=20261130d"></script>
-  <script defer src="js/reminder.js?v=20261130d"></script>
-  <script defer src="js/audio.js?v=20261130d"></script>
-  <script defer src="js/markdown.js?v=20261130d"></script>
-  <script defer src="js/app.js?v=20261130d"></script>
+  <script defer src="js/almanac.js?v=20261130e"></script>
+  <script defer src="js/world.js?v=20261130e"></script>
+  <script defer src="js/news.js?v=20261130e"></script>
+  <script defer src="js/food.js?v=20261130e"></script>
+  <script defer src="js/rates.js?v=20261130e"></script>
+  <script defer src="js/weather.js?v=20261130e"></script>
+  <script defer src="js/storage.js?v=20261130e"></script>
+  <script defer src="js/sync.js?v=20261130e"></script>
+  <script defer src="js/reminder.js?v=20261130e"></script>
+  <script defer src="js/audio.js?v=20261130e"></script>
+  <script defer src="js/markdown.js?v=20261130e"></script>
+  <script defer src="js/app.js?v=20261130e"></script>
 </body>
 </html>

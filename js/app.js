@@ -32,6 +32,8 @@
 
   // Workspace UI State
   var todoFilter = 'all';
+  var todoScope = 'all';       // 'all' (所有日期) | 'day' (仅当前日)
+  var coverTodoScope = 'all';  // 'all' | 'day'
   var newTaskPriority = 'P1';
   var newTaskEst = 2;
   var mdViewMode = 'preview';
@@ -212,6 +214,7 @@
     dom.coverTimerState = $('cover-timer-state');
     dom.btnCoverTimerToggle = $('btn-cover-timer-toggle');
     dom.btnCoverNewTodo = $('btn-cover-new-todo');
+    dom.coverTodoTotal = $('cover-todo-total');
     dom.coverTodoList = $('cover-todo-list');
     dom.coverGlobeCanvas = $('cover-globe-canvas');
     dom.coverEventList = $('cover-event-list');
@@ -282,6 +285,7 @@
     dom.audioVolume = $('audio-volume');
     dom.audioVolVal = $('audio-vol-val');
 
+    dom.todoPanelTitle = $('todo-panel-title');
     dom.todoCountBadge = $('todo-count-badge');
     dom.btnOpenTodoModal = $('btn-open-todo-modal');
     dom.rolloverBanner = $('rollover-banner');
@@ -772,6 +776,62 @@
   }
 
   /* ========================================================================
+     Cross-Date All-Todos Aggregator & Date Badge Formatter
+     ======================================================================== */
+
+  function getAllTaskEntries() {
+    var entries = [];
+    var days = store.days || {};
+    Object.keys(days).forEach(function (dateKey) {
+      var d = days[dateKey];
+      if (!d || !Array.isArray(d.tasks)) return;
+      d.tasks.forEach(function (task) {
+        if (!task || !task.id) return;
+        entries.push({ task: task, dateKey: dateKey, day: d });
+      });
+    });
+
+    var prioRank = { P0: 0, P1: 1, P2: 2 };
+    var today = Storage.todayKey();
+    entries.sort(function (a, b) {
+      // 1. Unfinished tasks first, completed after
+      if (Boolean(a.task.done) !== Boolean(b.task.done)) return a.task.done ? 1 : -1;
+      // 2. For unfinished tasks: today/overdue/upcoming in chronological order; for completed: newest date first
+      if (a.dateKey !== b.dateKey) {
+        if (!a.task.done) {
+          // Put today's tasks at the very top, then overdue, then upcoming chronologically
+          var aToday = a.dateKey === today ? 0 : (a.dateKey < today ? 1 : 2);
+          var bToday = b.dateKey === today ? 0 : (b.dateKey < today ? 1 : 2);
+          if (aToday !== bToday) return aToday - bToday;
+          return a.dateKey < b.dateKey ? -1 : 1;
+        }
+        return a.dateKey > b.dateKey ? -1 : 1;
+      }
+      // 3. Same date: tasks with dueTime earlier first, then priority, then newest updatedAt
+      var at = a.task.dueTime || '99:99';
+      var bt = b.task.dueTime || '99:99';
+      if (at !== bt) return at < bt ? -1 : 1;
+      var ap = prioRank[a.task.priority] !== undefined ? prioRank[a.task.priority] : 1;
+      var bp = prioRank[b.task.priority] !== undefined ? prioRank[b.task.priority] : 1;
+      if (ap !== bp) return ap - bp;
+      return (Number(b.task.updatedAt) || 0) - (Number(a.task.updatedAt) || 0);
+    });
+    return entries;
+  }
+
+  function formatTaskDateBadge(dateKey, isDone) {
+    var today = Storage.todayKey();
+    var tomorrow = Storage.offsetDateKey(today, 1);
+    var yesterday = Storage.offsetDateKey(today, -1);
+    var md = String(dateKey || '').slice(5);
+    if (dateKey === today) return { label: '今日', cls: 'today' };
+    if (dateKey === tomorrow) return { label: '明天', cls: 'tomorrow' };
+    if (dateKey === yesterday) return { label: isDone ? '昨日' : '逾期 昨日', cls: isDone ? '' : 'overdue' };
+    if (dateKey < today) return { label: isDone ? md : ('逾期 ' + md), cls: isDone ? '' : 'overdue' };
+    return { label: md + ' ' + Storage.getWeekdayZh(dateKey), cls: 'future' };
+  }
+
+  /* ========================================================================
      VIEW 0: Grand Bento Cover Renderer
      ======================================================================== */
 
@@ -783,6 +843,8 @@
     var curScIdx = Almanac.getShichenIndexForHour(h);
     var curSc = alm.shichen[curScIdx];
     var stats = Markdown.computeStats(currentDay());
+    var allEntries = getAllTaskEntries();
+    var allDoneCount = allEntries.filter(function (e) { return e.task.done; }).length;
 
     dom.coverGreeting.textContent = greet + ' · 个人效率与世界简报总览';
     dom.coverSub.textContent = alm.solar.year + '年' + alm.solar.month + '月' + alm.solar.day + '日 ' +
@@ -791,20 +853,30 @@
 
     dom.coverKpiMins.textContent = stats.focusMinutes + 'm';
     dom.coverKpiPomos.textContent = String(stats.pomodoros);
-    dom.coverKpiTasks.textContent = stats.doneTasks + '/' + stats.totalTasks;
+    dom.coverKpiTasks.textContent = allDoneCount + '/' + allEntries.length;
 
-    // Bento 1: Top 4 Todos Preview
-    var tasks = currentDay().tasks || [];
+    // Bento 1: All Todos (or Today Only) Preview — scrollable, zero hidden tasks
+    var coverEntries = coverTodoScope === 'day'
+      ? (currentDay().tasks || []).map(function (t) { return { task: t, dateKey: selectedDate }; })
+      : allEntries;
+    if (dom.coverTodoTotal) dom.coverTodoTotal.textContent = '(' + coverEntries.length + ')';
+
     dom.coverTodoList.innerHTML = '';
-    if (!tasks.length) {
-      dom.coverTodoList.innerHTML = '<li class="cover-todo-row"><span class="md-muted">暂无待办任务，点击进入工作台快速录入</span></li>';
+    if (!coverEntries.length) {
+      dom.coverTodoList.innerHTML = '<li class="cover-todo-row"><span class="md-muted">' + (coverTodoScope === 'day' ? '今日暂无待办，可切至「全部」或点击「+ 新增待办」' : '暂无待办任务，点击「+ 新增待办」快速录入') + '</span></li>';
     } else {
-      tasks.slice(0, 4).forEach(function (t) {
+      coverEntries.forEach(function (entry) {
+        var t = entry.task;
         var li = document.createElement('li');
         li.className = 'cover-todo-row' + (t.done ? ' done' : '');
+        var badge = formatTaskDateBadge(entry.dateKey, t.done);
+        var dateHtml = coverTodoScope === 'all'
+          ? '<span class="todo-date-chip mono ' + badge.cls + '">' + Markdown.escapeHtml(badge.label) + '</span>'
+          : '';
         var timeHtml = t.dueTime ? '<span class="todo-time-chip mono">⏰ ' + Markdown.escapeHtml(t.dueTime) + '</span>' : '';
         li.innerHTML =
           '<span class="todo-prio-tag ' + (t.priority || 'P1') + '">' + Markdown.escapeHtml(t.priority || 'P1') + '</span>' +
+          dateHtml +
           '<span class="cover-todo-title">' + Markdown.escapeHtml(t.title) + '</span>' +
           timeHtml +
           '<span class="mono" style="font-size:11px;color:var(--text-muted)">' + (t.donePomos || 0) + '/' + (t.est || 1) + '🍅</span>';
@@ -970,45 +1042,57 @@
   }
 
   function renderTodos() {
-    var day = currentDay();
-    var tasks = day.tasks || [];
-    dom.todoCountBadge.textContent = String(tasks.length);
-    var filtered = tasks.filter(function (t) {
-      if (todoFilter === 'active') return !t.done;
-      if (todoFilter === 'done') return t.done;
+    var isAllScope = todoScope === 'all';
+    if (dom.todoPanelTitle) {
+      dom.todoPanelTitle.textContent = isAllScope ? '全部待办' : (selectedDate === Storage.todayKey() ? '今日待办' : (selectedDate.slice(5) + ' 待办'));
+    }
+
+    var sourceEntries = isAllScope
+      ? getAllTaskEntries()
+      : (currentDay().tasks || []).map(function (t) { return { task: t, dateKey: selectedDate, day: currentDay() }; });
+
+    dom.todoCountBadge.textContent = String(sourceEntries.length);
+    var filtered = sourceEntries.filter(function (entry) {
+      if (todoFilter === 'active') return !entry.task.done;
+      if (todoFilter === 'done') return entry.task.done;
       return true;
     });
     dom.todoList.innerHTML = '';
     if (!filtered.length) {
       var empty = document.createElement('li');
       empty.className = 'todo-empty';
-      empty.innerHTML = '<span class="mono">NO TASKS</span>' + (tasks.length === 0 ? '在上方输入框录入今日待办，按 Enter 快速添加' : '当前筛选条件下暂无任务');
+      empty.innerHTML = '<span class="mono">NO TASKS</span>' + (sourceEntries.length === 0 ? '在上方输入框或点击「+ 新增待办」录入你的待办任务' : '当前筛选条件下暂无任务');
       dom.todoList.appendChild(empty);
       return;
     }
 
-    filtered.forEach(function (task) {
-      var isLocked = day.lockedTaskId === task.id;
+    filtered.forEach(function (entry) {
+      var task = entry.task;
+      var ownerDate = entry.dateKey;
+      var ownerDay = entry.day;
+      var isLocked = ownerDay.lockedTaskId === task.id;
       var li = document.createElement('li');
       li.className = 'todo-item' + (task.done ? ' done' : '') + (isLocked ? ' locked' : '');
       li.dataset.prio = task.priority || 'P1';
-      li.draggable = true;
+      li.draggable = !isAllScope;
 
-      li.addEventListener('dragstart', function (e) { dragTaskId = task.id; li.classList.add('dragging'); e.dataTransfer.setData('text/plain', task.id); });
-      li.addEventListener('dragend', function () {
-        dragTaskId = null; li.classList.remove('dragging');
-        dom.todoList.querySelectorAll('.drag-over').forEach(function (el) { el.classList.remove('drag-over'); });
-      });
-      li.addEventListener('dragover', function (e) { e.preventDefault(); if (dragTaskId && dragTaskId !== task.id) li.classList.add('drag-over'); });
-      li.addEventListener('dragleave', function () { li.classList.remove('drag-over'); });
-      li.addEventListener('drop', function (e) {
-        e.preventDefault(); li.classList.remove('drag-over');
-        if (!dragTaskId || dragTaskId === task.id) return;
-        var list = day.tasks;
-        var from = list.findIndex(function (x) { return x.id === dragTaskId; });
-        var to = list.findIndex(function (x) { return x.id === task.id; });
-        if (from >= 0 && to >= 0) { list.splice(to, 0, list.splice(from, 1)[0]); persist(); renderTodos(); renderMarkdown(); }
-      });
+      if (!isAllScope) {
+        li.addEventListener('dragstart', function (e) { dragTaskId = task.id; li.classList.add('dragging'); e.dataTransfer.setData('text/plain', task.id); });
+        li.addEventListener('dragend', function () {
+          dragTaskId = null; li.classList.remove('dragging');
+          dom.todoList.querySelectorAll('.drag-over').forEach(function (el) { el.classList.remove('drag-over'); });
+        });
+        li.addEventListener('dragover', function (e) { e.preventDefault(); if (dragTaskId && dragTaskId !== task.id) li.classList.add('drag-over'); });
+        li.addEventListener('dragleave', function () { li.classList.remove('drag-over'); });
+        li.addEventListener('drop', function (e) {
+          e.preventDefault(); li.classList.remove('drag-over');
+          if (!dragTaskId || dragTaskId === task.id) return;
+          var list = ownerDay.tasks;
+          var from = list.findIndex(function (x) { return x.id === dragTaskId; });
+          var to = list.findIndex(function (x) { return x.id === task.id; });
+          if (from >= 0 && to >= 0) { list.splice(to, 0, list.splice(from, 1)[0]); persist(); renderTodos(); renderMarkdown(); }
+        });
+      }
 
       var checkBtn = document.createElement('button');
       checkBtn.type = 'button'; checkBtn.className = 'todo-check';
@@ -1043,10 +1127,17 @@
       });
       mainDiv.appendChild(textDiv);
 
-      // Scheduled Time / Reminder Channels / Note metadata strip
-      if (task.dueTime || task.snoozeUntil || task.note) {
+      // Date Badge (in All-Dates mode) + Scheduled Time / Reminder Channels / Note metadata strip
+      if (isAllScope || task.dueTime || task.snoozeUntil || task.note) {
         var metaRow = document.createElement('div');
         metaRow.className = 'todo-sub-meta';
+        if (isAllScope) {
+          var db = formatTaskDateBadge(ownerDate, task.done);
+          var dChip = document.createElement('span');
+          dChip.className = 'todo-date-chip mono ' + db.cls;
+          dChip.textContent = '📅 ' + db.label;
+          metaRow.appendChild(dChip);
+        }
         if (task.snoozeUntil && !task.done) {
           var snDt = new Date(Number(task.snoozeUntil));
           var snChip = document.createElement('span');
@@ -1054,7 +1145,7 @@
           snChip.textContent = '⏰ 延后至 ' + formatHHMM(snDt);
           metaRow.appendChild(snChip);
         } else if (task.dueTime) {
-          var dueTs = Reminder ? Reminder.parseDueTimestamp(task.dueDate || selectedDate, task.dueTime) : null;
+          var dueTs = Reminder ? Reminder.parseDueTimestamp(task.dueDate || ownerDate, task.dueTime) : null;
           var isOverdue = !task.done && dueTs && dueTs < Date.now();
           var tChip = document.createElement('span');
           tChip.className = 'todo-time-chip mono' + (isOverdue ? ' overdue' : '');
@@ -1083,7 +1174,7 @@
       editBtn.title = '编辑日期、时间与提醒方式';
       editBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>';
       editBtn.addEventListener('click', function () {
-        openTodoModal(task, selectedDate);
+        openTodoModal(task, ownerDate);
       });
 
       var lockBtn = document.createElement('button');
@@ -1091,7 +1182,8 @@
       lockBtn.title = isLocked ? '解除锁定' : '锁定为番茄聚焦目标';
       lockBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="22" y1="12" x2="18" y2="12"></line><line x1="6" y1="12" x2="2" y2="12"></line><line x1="12" y1="6" x2="12" y2="2"></line><line x1="12" y1="22" x2="12" y2="18"></line></svg>';
       lockBtn.addEventListener('click', function () {
-        day.lockedTaskId = isLocked ? null : task.id;
+        if (ownerDate !== selectedDate) selectedDate = ownerDate;
+        ownerDay.lockedTaskId = isLocked ? null : task.id;
         persist(); renderLockedTarget(); renderTodos();
         if (!isLocked) showToast('已锁定聚焦目标：' + task.title);
       });
@@ -1100,8 +1192,8 @@
       delBtn.type = 'button'; delBtn.className = 'todo-act-btn delete'; delBtn.title = '删除任务';
       delBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>';
       delBtn.addEventListener('click', function () {
-        day.tasks = day.tasks.filter(function (x) { return x.id !== task.id; });
-        if (day.lockedTaskId === task.id) day.lockedTaskId = null;
+        ownerDay.tasks = ownerDay.tasks.filter(function (x) { return x.id !== task.id; });
+        if (ownerDay.lockedTaskId === task.id) ownerDay.lockedTaskId = null;
         Storage.recordDeletedTask(store, task.id);
         persist(); renderAll();
       });
@@ -2911,6 +3003,21 @@
     });
 
     // Todos
+    document.querySelectorAll('.cover-scope-btn').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        coverTodoScope = b.dataset.coverScope === 'day' ? 'day' : 'all';
+        document.querySelectorAll('.cover-scope-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+        renderCoverView();
+      });
+    });
+    document.querySelectorAll('.scope-tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        todoScope = b.dataset.scope === 'day' ? 'day' : 'all';
+        document.querySelectorAll('.scope-tab').forEach(function (x) { x.classList.toggle('active', x === b); });
+        renderTodos();
+      });
+    });
     document.querySelectorAll('.filter-tab').forEach(function (b) {
       b.addEventListener('click', function () {
         todoFilter = b.dataset.filter;
