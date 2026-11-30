@@ -518,7 +518,7 @@
   }
 
   function switchView(viewName) {
-    var valid = ['cover', 'workspace', 'world', 'news', 'almanac', 'food', 'rates'];
+    var valid = ['cover', 'workspace', 'world', 'news', 'almanac', 'food', 'rates', 'weather'];
     if (valid.indexOf(viewName) === -1) viewName = 'cover';
     activeView = viewName;
 
