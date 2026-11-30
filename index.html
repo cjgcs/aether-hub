@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130i">
+  <link rel="stylesheet" href="css/styles.css?v=20261130j">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -1857,17 +1857,21 @@
           </div>
         </div>
 
-        <!-- Section A: Fixed / Recurring Income Streams (Drives 2s Live Ticker) -->
+        <!-- Section A: Fixed / Recurring Income Streams (Drives 2s Live Ticker & Start/End Work Popups) -->
         <section class="cfg-section">
           <div class="inc-sec-head">
-            <h4>💼 固定 / 周期收入明细（设置后封面每 2 秒实时跳动与轮播）</h4>
-            <button type="button" class="btn-blue-soft btn-xs" id="btn-toggle-stream-form">+ 添加固定收入</button>
+            <h4>💼 固定月薪 / 日薪与上班时间（每 2 秒精准计薪 + 到点弹窗提醒）</h4>
+            <div class="inc-entry-tools">
+              <button type="button" class="btn-ghost btn-xs" id="btn-test-work-start" title="预览上班时间弹窗">☀️ 试看上班</button>
+              <button type="button" class="btn-ghost btn-xs" id="btn-test-work-end" title="预览下班时间弹窗">🎉 试看下班</button>
+              <button type="button" class="btn-blue-soft btn-xs" id="btn-toggle-stream-form">+ 添加固定收入</button>
+            </div>
           </div>
 
           <form class="inc-stream-form hidden" id="form-income-stream">
             <input type="hidden" id="inc-s-id" value="">
             <div class="cfg-grid-3">
-              <label class="cfg-input-group"><span>项目名称 *</span><input type="text" id="inc-s-name" required maxlength="24" placeholder="如 基本月薪 / 租金 / 日薪"></label>
+              <label class="cfg-input-group"><span>项目名称 *</span><input type="text" id="inc-s-name" required maxlength="24" placeholder="如 基本月薪 / 日薪"></label>
               <label class="cfg-input-group">
                 <span>计薪方式</span>
                 <select id="inc-s-mode">
@@ -1875,16 +1879,22 @@
                   <option value="daily">按日薪（元/天）</option>
                 </select>
               </label>
-              <label class="cfg-input-group"><span>金额（¥）*</span><input type="number" id="inc-s-amount" required min="1" max="99999999" step="0.01" placeholder="如 15000"></label>
+              <label class="cfg-input-group"><span>金额（¥）*</span><input type="number" id="inc-s-amount" required min="1" max="99999999" step="0.01" placeholder="如 15000 或 200"></label>
             </div>
             <div class="cfg-grid-3">
               <label class="cfg-input-group"><span>每月计薪天数</span><input type="number" id="inc-s-days" min="1" max="31" value="22" title="22=工作日，30=全月每天"></label>
-              <label class="cfg-input-group"><span>每日开始计薪</span><input type="time" id="inc-s-start" value="09:00"></label>
-              <label class="cfg-input-group"><span>每日结束计薪</span><input type="time" id="inc-s-end" value="18:00"></label>
+              <label class="cfg-input-group"><span>上班时间</span><input type="time" id="inc-s-start" value="09:00"></label>
+              <label class="cfg-input-group"><span>下班时间</span><input type="time" id="inc-s-end" value="17:00"></label>
             </div>
+            <div class="inc-rate-preview mono" id="inc-stream-rate-preview">日薪 ¥0.00 · 每日 8h · 每分钟 ¥0.00 · 每2秒 +¥0.0000</div>
+            <label class="cfg-checkbox">
+              <input type="checkbox" id="inc-s-bell" checked>
+              <span>开启上班 / 下班准点弹窗提示与提示音</span>
+            </label>
             <div class="cfg-inline-actions">
               <button type="submit" class="btn-primary btn-xs" id="btn-inc-stream-submit">保存固定收入项</button>
-              <button type="button" class="btn-secondary btn-xs" id="btn-inc-s-24h">设为全天 24 小时计薪</button>
+              <button type="button" class="btn-secondary btn-xs" id="btn-inc-s-8h">09:00–17:00 (8h)</button>
+              <button type="button" class="btn-secondary btn-xs" id="btn-inc-s-24h">全天 24 小时</button>
               <button type="button" class="btn-ghost btn-xs" id="btn-cancel-stream-form">收起</button>
             </div>
           </form>
@@ -1911,6 +1921,28 @@
     </div>
   </dialog>
 
+  <!-- Work Start / Clock-Out Interactive Popup Dialog -->
+  <dialog class="cockpit-dialog work-bell-dialog" id="work-bell-dialog" aria-labelledby="work-bell-title">
+    <div class="dialog-shell">
+      <div class="work-bell-banner" id="work-bell-banner">
+        <div class="rem-alert-head">
+          <span class="work-bell-ico" id="work-bell-ico" aria-hidden="true">☀️</span>
+          <span class="mono" id="work-bell-tag">WORK BELL · 上班提醒</span>
+        </div>
+        <span class="panel-badge mono" id="work-bell-time" style="background:rgba(255,255,255,0.24);color:#fff">09:00</span>
+      </div>
+      <div class="dialog-body">
+        <h3 class="rem-alert-title" id="work-bell-title">上班时间到了！元气开工</h3>
+        <p class="work-bell-desc" id="work-bell-desc">今日固定收入已开启每 2 秒实时计薪，祝你今天高效顺利！</p>
+        <div class="work-bell-stats mono" id="work-bell-stats"></div>
+        <div class="rem-alert-actions">
+          <button type="button" class="btn-primary btn-sm" id="btn-work-bell-ok">🚀 知道了</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-work-bell-add">💰 顺手记一笔收入</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <div class="weather-backdrop hidden" id="weather-backdrop" aria-hidden="true"></div>
   <div class="sync-dirty-bar hidden" id="sync-dirty-bar" role="status" aria-live="polite">
     <span class="sync-dirty-dot" aria-hidden="true"></span>
@@ -1920,17 +1952,17 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130i"></script>
-  <script defer src="js/world.js?v=20261130i"></script>
-  <script defer src="js/news.js?v=20261130i"></script>
-  <script defer src="js/food.js?v=20261130i"></script>
-  <script defer src="js/rates.js?v=20261130i"></script>
-  <script defer src="js/weather.js?v=20261130i"></script>
-  <script defer src="js/storage.js?v=20261130i"></script>
-  <script defer src="js/sync.js?v=20261130i"></script>
-  <script defer src="js/reminder.js?v=20261130i"></script>
-  <script defer src="js/audio.js?v=20261130i"></script>
-  <script defer src="js/markdown.js?v=20261130i"></script>
-  <script defer src="js/app.js?v=20261130i"></script>
+  <script defer src="js/almanac.js?v=20261130j"></script>
+  <script defer src="js/world.js?v=20261130j"></script>
+  <script defer src="js/news.js?v=20261130j"></script>
+  <script defer src="js/food.js?v=20261130j"></script>
+  <script defer src="js/rates.js?v=20261130j"></script>
+  <script defer src="js/weather.js?v=20261130j"></script>
+  <script defer src="js/storage.js?v=20261130j"></script>
+  <script defer src="js/sync.js?v=20261130j"></script>
+  <script defer src="js/reminder.js?v=20261130j"></script>
+  <script defer src="js/audio.js?v=20261130j"></script>
+  <script defer src="js/markdown.js?v=20261130j"></script>
+  <script defer src="js/app.js?v=20261130j"></script>
 </body>
 </html>

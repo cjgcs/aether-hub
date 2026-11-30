@@ -226,6 +226,8 @@
     var streamsToday = 0;
     var streamsMonth = 0;
     var dailyTargetTotal = 0;
+    var activePerSecond = 0;
+    var primaryStream = null;
     var breakdown = [];
 
     streams.forEach(function (s) {
@@ -240,14 +242,34 @@
       var startSec = parseSecFromHHMM(s.startTime, 9 * 3600);
       var endSec = parseSecFromHHMM(s.endTime, 18 * 3600);
       if (endSec <= startSec) endSec = 24 * 3600;
+      var durationSec = Math.max(60, endSec - startSec);
+      var workHours = Math.round((durationSec / 3600) * 100) / 100;
+      var perSecond = dailyRate / durationSec;
+      var per2Sec = perSecond * 2;
+      var perMinute = perSecond * 60;
 
       // On weekends for weekday-only monthly salaries (workDays <= 23), today's salary stream pauses unless user sets 28-31 days
       var activeToday = !(mode === 'monthly' && workDays <= 23 && isWeekend);
       var frac = 0;
+      var status = 'weekend';
+      var secToStart = 0;
+      var secToEnd = 0;
+
       if (activeToday) {
-        if (nowSec <= startSec) frac = 0;
-        else if (nowSec >= endSec) frac = 1;
-        else frac = (nowSec - startSec) / (endSec - startSec);
+        if (nowSec < startSec) {
+          frac = 0;
+          status = 'before';
+          secToStart = startSec - nowSec;
+          secToEnd = endSec - nowSec;
+        } else if (nowSec >= endSec) {
+          frac = 1;
+          status = 'done';
+        } else {
+          frac = (nowSec - startSec) / durationSec;
+          status = 'working';
+          secToEnd = endSec - nowSec;
+          activePerSecond += perSecond;
+        }
       }
 
       var earnedToday = dailyRate * frac;
@@ -261,7 +283,7 @@
       streamsMonth += earnedMonth;
       if (activeToday) dailyTargetTotal += dailyRate;
 
-      breakdown.push({
+      var bEntry = {
         type: 'stream',
         id: s.id,
         icon: s.icon || '💼',
@@ -269,10 +291,24 @@
         todayAmount: earnedToday,
         monthAmount: earnedMonth,
         dailyRate: dailyRate,
+        workHours: workHours,
+        perSecond: perSecond,
+        per2Sec: per2Sec,
+        perMinute: perMinute,
+        startTime: s.startTime || '09:00',
+        endTime: s.endTime || '18:00',
+        startSec: startSec,
+        endSec: endSec,
+        workBell: s.workBell !== false,
+        status: status,
+        secToStart: secToStart,
+        secToEnd: secToEnd,
         progressPct: Math.round(frac * 100),
         mode: mode,
         activeToday: activeToday
-      });
+      };
+      breakdown.push(bEntry);
+      if (!primaryStream) primaryStream = bEntry;
     });
 
     var customToday = 0;
@@ -313,6 +349,11 @@
       streamsMonth: Math.round(streamsMonth * 100) / 100,
       customMonth: Math.round(customMonth * 100) / 100,
       dailyTargetTotal: Math.round(dailyTargetTotal * 100) / 100,
+      activePerSecond: activePerSecond,
+      activePer2Sec: activePerSecond * 2,
+      activePerMinute: activePerSecond * 60,
+      nowSec: nowSec,
+      primaryStream: primaryStream,
       breakdown: breakdown,
       todayEntries: todayEntries,
       monthEntries: monthEntries,

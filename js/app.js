@@ -379,6 +379,8 @@
     dom.incMgrMonth = $('inc-mgr-month');
     dom.incMgrMonthSub = $('inc-mgr-month-sub');
     dom.btnToggleStreamForm = $('btn-toggle-stream-form');
+    dom.btnTestWorkStart = $('btn-test-work-start');
+    dom.btnTestWorkEnd = $('btn-test-work-end');
     dom.formIncStream = $('form-income-stream');
     dom.incSId = $('inc-s-id');
     dom.incSName = $('inc-s-name');
@@ -387,12 +389,25 @@
     dom.incSDays = $('inc-s-days');
     dom.incSStart = $('inc-s-start');
     dom.incSEnd = $('inc-s-end');
+    dom.incSBell = $('inc-s-bell');
+    dom.incStreamRatePreview = $('inc-stream-rate-preview');
     dom.btnIncStreamSubmit = $('btn-inc-stream-submit');
+    dom.btnIncS8h = $('btn-inc-s-8h');
     dom.btnIncS24h = $('btn-inc-s-24h');
     dom.btnCancelStreamForm = $('btn-cancel-stream-form');
     dom.incStreamList = $('inc-stream-list');
     dom.btnMgrAddEntry = $('btn-mgr-add-entry');
     dom.incEntryList = $('inc-entry-list');
+    dom.workBellDialog = $('work-bell-dialog');
+    dom.workBellBanner = $('work-bell-banner');
+    dom.workBellIco = $('work-bell-ico');
+    dom.workBellTag = $('work-bell-tag');
+    dom.workBellTime = $('work-bell-time');
+    dom.workBellTitle = $('work-bell-title');
+    dom.workBellDesc = $('work-bell-desc');
+    dom.workBellStats = $('work-bell-stats');
+    dom.btnWorkBellOk = $('btn-work-bell-ok');
+    dom.btnWorkBellAdd = $('btn-work-bell-add');
 
     dom.toggleYaml = $('toggle-yaml');
     dom.toggleBriefing = $('toggle-briefing');
@@ -2820,6 +2835,109 @@
     return '¥' + n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  function formatCountdownHMS(totalSec) {
+    var s = Math.max(0, Math.floor(Number(totalSec) || 0));
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var rem = s % 60;
+    return Storage.pad2(h) + ':' + Storage.pad2(m) + ':' + Storage.pad2(rem);
+  }
+
+  var WORK_BELL_LOG_KEY = 'aether_work_bell_v1';
+  function getWorkBellLog() {
+    try { return JSON.parse(localStorage.getItem(WORK_BELL_LOG_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function markWorkBellFired(key) {
+    try {
+      var log = getWorkBellLog();
+      log[key] = Date.now();
+      // Keep only recent 20 keys
+      var keys = Object.keys(log);
+      if (keys.length > 20) {
+        keys.sort(function (a, b) { return log[b] - log[a]; });
+        var trimmed = {};
+        keys.slice(0, 20).forEach(function (k) { trimmed[k] = log[k]; });
+        log = trimmed;
+      }
+      localStorage.setItem(WORK_BELL_LOG_KEY, JSON.stringify(log));
+    } catch (e) {}
+  }
+
+  function showWorkBellPopup(kind, streamInfo, sum) {
+    if (!dom.workBellDialog) return;
+    var s = streamInfo || (sum && sum.primaryStream) || {
+      name: '固定工资', startTime: '09:00', endTime: '17:00', dailyRate: 200, workHours: 8, perMinute: 0.42, per2Sec: 0.0139
+    };
+    var isEnd = kind === 'end';
+    dom.workBellBanner.classList.toggle('clock-out', isEnd);
+    dom.workBellIco.textContent = isEnd ? '🎉' : '☀️';
+    dom.workBellTag.textContent = isEnd ? 'CLOCK OUT · 下班打卡提醒' : 'CLOCK IN · 上班开工提醒';
+    dom.workBellTime.textContent = isEnd ? (s.endTime || '17:00') : (s.startTime || '09:00');
+    dom.workBellTitle.textContent = isEnd
+      ? ('下班时间到了！辛苦啦 🎉')
+      : ('上班时间到了！元气开工 ☀️');
+    dom.workBellDesc.textContent = isEnd
+      ? ('「' + s.name + '」今日 ' + s.workHours + ' 小时工作圆满结束，固定日薪 ' + formatMoney(s.dailyRate) + ' 已 100% 落袋，快准时下班好好休息吧！')
+      : ('「' + s.name + '」已开始按上班时段（' + s.startTime + '–' + s.endTime + '，共 ' + s.workHours + 'h）每 2 秒实时计薪，祝你今天高效顺利！');
+    dom.workBellStats.textContent = isEnd
+      ? ('💰 今日累计总收入：' + formatMoney(sum.todayTotal) + '  |  本月累计：' + formatMoney(sum.monthTotal))
+      : ('⚡ 预计日薪 ' + formatMoney(s.dailyRate) + ' · 每分钟 ¥' + (s.perMinute || 0).toFixed(2) + ' · 每 2 秒 +¥' + (s.per2Sec || 0).toFixed(4));
+    dom.btnWorkBellOk.textContent = isEnd ? '🎉 开心下班' : '🚀 开始今日计薪';
+
+    if (store.settings.soundChime && AudioEngine) {
+      AudioEngine.playChime(isEnd ? 'breakDone' : 'focusDone');
+    }
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(dom.workBellTitle.textContent, { body: dom.workBellDesc.textContent, icon: 'assets/icon.svg' });
+      } catch (e) {}
+    }
+    if (!dom.workBellDialog.open) dom.workBellDialog.showModal();
+  }
+
+  function checkWorkBellAlerts(sum) {
+    if (!sum || !Array.isArray(sum.breakdown)) return;
+    var log = getWorkBellLog();
+    var nowSec = sum.nowSec;
+    sum.breakdown.forEach(function (item) {
+      if (item.type !== 'stream' || !item.activeToday || item.workBell === false) return;
+      var startKey = sum.todayKey + '|start|' + item.id + '|' + item.startTime;
+      var endKey = sum.todayKey + '|end|' + item.id + '|' + item.endTime;
+
+      if (nowSec >= item.startSec && (nowSec - item.startSec) <= 120 && !log[startKey]) {
+        markWorkBellFired(startKey);
+        showWorkBellPopup('start', item, sum);
+      } else if (nowSec >= item.endSec && (nowSec - item.endSec) <= 120 && !log[endKey]) {
+        markWorkBellFired(endKey);
+        showWorkBellPopup('end', item, sum);
+      }
+    });
+  }
+
+  function updateStreamRatePreview() {
+    if (!dom.incStreamRatePreview) return;
+    var amt = Math.max(0, Number(dom.incSAmount.value) || 0);
+    var mode = dom.incSMode.value === 'daily' ? 'daily' : 'monthly';
+    var days = Math.max(1, Math.min(31, Number(dom.incSDays.value) || 22));
+    var dailyRate = mode === 'monthly' ? (amt / days) : amt;
+
+    var parseSec = function (str, fb) {
+      var p = String(str || '').split(':');
+      return p.length >= 2 ? ((Number(p[0]) || 0) * 3600 + (Number(p[1]) || 0) * 60) : fb;
+    };
+    var st = parseSec(dom.incSStart.value, 9 * 3600);
+    var en = parseSec(dom.incSEnd.value, 17 * 3600);
+    if (en <= st) en = 24 * 3600;
+    var durSec = Math.max(60, en - st);
+    var hrs = Math.round((durSec / 3600) * 100) / 100;
+    var perSec = dailyRate / durSec;
+    var per2 = perSec * 2;
+    var perMin = perSec * 60;
+
+    dom.incStreamRatePreview.textContent =
+      '日薪 ' + formatMoney(dailyRate) + ' · 上班 ' + hrs + 'h · 每分钟 ¥' + perMin.toFixed(2) + ' · 每秒 ¥' + perSec.toFixed(4) + ' · 每2秒 +¥' + per2.toFixed(4);
+  }
+
   function renderCoverIncomeBar(advanceTicker) {
     if (!dom.coverIncToday || !Storage.computeIncomeSummary) return;
     var sum = Storage.computeIncomeSummary(store.income, new Date());
@@ -2833,24 +2951,37 @@
     }
     lastDisplayedTodayIncome = sum.todayTotal;
 
-    // Build 2-second rotating detail messages from configured streams + today's entries
+    // Build 2-second rotating detail messages with exact per-2s rate & clock-in/clock-out countdown
     var slides = [];
     sum.breakdown.forEach(function (item) {
       if (item.type === 'stream') {
-        var extra = item.activeToday
-          ? ('今日已入账 ' + formatMoney(item.todayAmount) + ' (' + item.progressPct + '%) · 日均 ' + formatMoney(item.dailyRate))
-          : ('非计薪日（本月累计 ' + formatMoney(item.monthAmount) + '）');
-        slides.push(item.icon + ' ' + item.name + ' · ' + extra);
+        if (item.status === 'working') {
+          slides.push(
+            item.icon + ' ' + item.name + ' 计薪中 · 每2秒 +¥' + item.per2Sec.toFixed(4) +
+            ' (每分 ¥' + item.perMinute.toFixed(2) + ') · 距下班 ' + formatCountdownHMS(item.secToEnd)
+          );
+        } else if (item.status === 'before') {
+          slides.push(
+            '⏰ ' + item.name + ' · 距上班 ' + item.startTime + ' 还有 ' + formatCountdownHMS(item.secToStart) +
+            '（日薪 ' + formatMoney(item.dailyRate) + ' / ' + item.workHours + 'h）'
+          );
+        } else if (item.status === 'done') {
+          slides.push(
+            '🎉 已下班 · ' + item.name + ' 今日 ' + formatMoney(item.dailyRate) + ' 已 100% 落袋（' + item.startTime + '–' + item.endTime + '）'
+          );
+        } else {
+          slides.push(item.icon + ' ' + item.name + ' · 周末休息日（本月累计 ' + formatMoney(item.monthAmount) + '）');
+        }
       } else {
         slides.push(item.icon + ' 今日新增 · ' + item.name + ' +' + formatMoney(item.todayAmount));
       }
     });
     if (sum.hasConfigured) {
-      slides.push('📊 本月累计 ' + formatMoney(sum.monthTotal) + '（固定 ' + formatMoney(sum.streamsMonth) + ' + 自定义 ' + formatMoney(sum.customMonth) + '）');
+      slides.push('📊 本月汇总 ' + formatMoney(sum.monthTotal) + '（固定 ' + formatMoney(sum.streamsMonth) + ' + 自定义 ' + formatMoney(sum.customMonth) + '）');
     }
 
     if (!slides.length) {
-      dom.coverIncTickerText.textContent = '点击「+ 记收入」添加自定义金额，或点「⚙ 明细与汇总」设置月薪/日薪开启每 2 秒实时显示';
+      dom.coverIncTickerText.textContent = '点击「+ 记收入」添加自定义金额，或点「⚙ 明细与汇总」设置月薪与上班时间开启每 2 秒计薪与下班弹窗';
     } else {
       if (advanceTicker) incomeTickerIdx = (incomeTickerIdx + 1) % slides.length;
       else incomeTickerIdx = incomeTickerIdx % slides.length;
@@ -2863,7 +2994,6 @@
       }
     }
 
-    // If Income Manager modal is open, keep its live counters ticking every 2 seconds too
     if (dom.incMgrDialog && dom.incMgrDialog.open) {
       dom.incMgrToday.textContent = formatMoney(sum.todayTotal);
       dom.incMgrTodaySub.textContent = '固定实时 ' + formatMoney(sum.streamsToday) + ' · 自定义 ' + formatMoney(sum.customToday);
@@ -2871,6 +3001,8 @@
       dom.incMgrMonth.textContent = formatMoney(sum.monthTotal);
       dom.incMgrMonthSub.textContent = '固定累计 ' + formatMoney(sum.streamsMonth) + ' · 自定义 ' + formatMoney(sum.customMonth);
     }
+
+    return sum;
   }
 
   function openIncomeEntryModal(entry) {
@@ -2900,7 +3032,9 @@
     dom.incSAmount.value = isEdit ? String(stream.amount || '') : '';
     dom.incSDays.value = isEdit ? String(stream.workDaysPerMonth || 22) : '22';
     dom.incSStart.value = isEdit ? (stream.startTime || '09:00') : '09:00';
-    dom.incSEnd.value = isEdit ? (stream.endTime || '18:00') : '18:00';
+    dom.incSEnd.value = isEdit ? (stream.endTime || '17:00') : '17:00';
+    if (dom.incSBell) dom.incSBell.checked = isEdit ? (stream.workBell !== false) : true;
+    updateStreamRatePreview();
     setTimeout(function () { dom.incSName.focus(); }, 20);
   }
 
@@ -3001,10 +3135,13 @@
   }
 
   function initIncomeModule() {
-    renderCoverIncomeBar(false);
+    var initSum = renderCoverIncomeBar(false);
+    checkWorkBellAlerts(initSum);
     if (incomeTickerTimer) clearInterval(incomeTickerTimer);
-    // Live 2-second update for real-time daily/monthly totals + rotating breakdown details
+    // Live 2-second update for real-time daily/monthly totals + work start/end popup alerts
     incomeTickerTimer = setInterval(function () {
+      var sum = Storage.computeIncomeSummary(store.income, new Date());
+      checkWorkBellAlerts(sum);
       if (document.visibilityState === 'hidden') return;
       if (activeView === 'cover' || (dom.incMgrDialog && dom.incMgrDialog.open)) {
         renderCoverIncomeBar(true);
@@ -3189,12 +3326,37 @@
         else dom.formIncStream.classList.add('hidden');
       });
       dom.btnCancelStreamForm.addEventListener('click', function () { dom.formIncStream.classList.add('hidden'); });
+      [dom.incSAmount, dom.incSMode, dom.incSDays, dom.incSStart, dom.incSEnd].forEach(function (el) {
+        if (el) el.addEventListener('input', updateStreamRatePreview);
+        if (el) el.addEventListener('change', updateStreamRatePreview);
+      });
+      if (dom.btnIncS8h) {
+        dom.btnIncS8h.addEventListener('click', function () {
+          dom.incSStart.value = '09:00';
+          dom.incSEnd.value = '17:00';
+          dom.incSDays.value = '22';
+          updateStreamRatePreview();
+        });
+      }
       dom.btnIncS24h.addEventListener('click', function () {
         dom.incSStart.value = '00:00';
         dom.incSEnd.value = '23:59';
         dom.incSDays.value = '30';
+        updateStreamRatePreview();
         showToast('已设为全天 24 小时计薪（每 2 秒全天候跳动）');
       });
+      if (dom.btnTestWorkStart) {
+        dom.btnTestWorkStart.addEventListener('click', function () {
+          var sum = Storage.computeIncomeSummary(store.income, new Date());
+          showWorkBellPopup('start', sum.primaryStream, sum);
+        });
+      }
+      if (dom.btnTestWorkEnd) {
+        dom.btnTestWorkEnd.addEventListener('click', function () {
+          var sum = Storage.computeIncomeSummary(store.income, new Date());
+          showWorkBellPopup('end', sum.primaryStream, sum);
+        });
+      }
       dom.formIncStream.addEventListener('submit', function (e) {
         e.preventDefault();
         var name = (dom.incSName.value || '').trim();
@@ -3205,10 +3367,11 @@
         var mode = dom.incSMode.value === 'daily' ? 'daily' : 'monthly';
         var days = Math.max(1, Math.min(31, Number(dom.incSDays.value) || 22));
         var startTime = dom.incSStart.value || '09:00';
-        var endTime = dom.incSEnd.value || '18:00';
+        var endTime = dom.incSEnd.value || '17:00';
+        var workBell = dom.incSBell ? dom.incSBell.checked : true;
         var existing = editId ? store.income.streams.find(function (x) { return x.id === editId; }) : null;
         if (existing) {
-          Object.assign(existing, { name: name, mode: mode, amount: amt, workDaysPerMonth: days, startTime: startTime, endTime: endTime, updatedAt: Date.now() });
+          Object.assign(existing, { name: name, mode: mode, amount: amt, workDaysPerMonth: days, startTime: startTime, endTime: endTime, workBell: workBell, updatedAt: Date.now() });
           showToast('已更新固定收入：' + name, 'success');
         } else {
           store.income.streams.push({
@@ -3220,10 +3383,11 @@
             workDaysPerMonth: days,
             startTime: startTime,
             endTime: endTime,
+            workBell: workBell,
             enabled: true,
             updatedAt: Date.now()
           });
-          showToast('已添加固定收入：' + name + '（封面每 2 秒实时更新）', 'success');
+          showToast('已添加固定收入：' + name + '（封面每 2 秒计薪' + (workBell ? ' + 到点上下班弹窗' : '') + '）', 'success');
         }
         persist();
         dom.formIncStream.classList.add('hidden');
@@ -3237,6 +3401,15 @@
           renderIncomeManager();
         });
       });
+    }
+
+    if (dom.workBellDialog) {
+      dom.btnWorkBellOk.addEventListener('click', function () { dom.workBellDialog.close(); });
+      dom.btnWorkBellAdd.addEventListener('click', function () {
+        dom.workBellDialog.close();
+        openIncomeEntryModal(null);
+      });
+      dom.workBellDialog.addEventListener('click', function (e) { if (e.target === dom.workBellDialog) dom.workBellDialog.close(); });
     }
 
     // Real-Time Rates Events (Cover Ticker Strip + View 6 Converter & Filters)
@@ -4300,7 +4473,7 @@
     document.addEventListener('keydown', function (e) {
       var tag = document.activeElement && document.activeElement.tagName;
       var isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      var anyModalOpen = dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open || dom.todoModal.open || dom.remAlertDialog.open || (dom.addHabitDialog && dom.addHabitDialog.open) || (dom.addCdDialog && dom.addCdDialog.open) || (dom.incEntryDialog && dom.incEntryDialog.open) || (dom.incMgrDialog && dom.incMgrDialog.open);
+      var anyModalOpen = dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open || dom.todoModal.open || dom.remAlertDialog.open || (dom.addHabitDialog && dom.addHabitDialog.open) || (dom.addCdDialog && dom.addCdDialog.open) || (dom.incEntryDialog && dom.incEntryDialog.open) || (dom.incMgrDialog && dom.incMgrDialog.open) || (dom.workBellDialog && dom.workBellDialog.open);
       if (e.key === 'Escape') {
         if (weatherOpen) { closeWeatherPopover(); return; }
         if (!dom.hudOverlay.classList.contains('hidden')) { dom.hudOverlay.classList.add('hidden'); return; }
