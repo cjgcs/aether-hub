@@ -69,7 +69,8 @@
       notifyEmail: 'q13732354249@gmail.com',
       autoSync5s: true,
       ratesPinned: ['USD', 'HKD', 'EUR', 'GBP', 'JPY', 'BTC', 'USDT'],
-      ratesColorMode: 'cn' // 'cn' (红涨绿跌) | 'intl' (绿涨红跌)
+      ratesColorMode: 'cn', // 'cn' (红涨绿跌) | 'intl' (绿涨红跌)
+      weatherCity: null // null = auto IP detect; or { name, admin, country, lat, lon }
     };
   }
 
@@ -237,6 +238,9 @@
     }
     if (parsed.settings.ratesColorMode !== 'intl') {
       parsed.settings.ratesColorMode = 'cn';
+    }
+    if (parsed.settings.weatherCity && typeof parsed.settings.weatherCity !== 'object') {
+      parsed.settings.weatherCity = null;
     }
     if (!Array.isArray(parsed.news) || parsed.news.length === 0) {
       parsed.news = defaultNewsList();

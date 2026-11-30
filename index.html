@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261128e">
+  <link rel="stylesheet" href="css/styles.css?v=20261130a">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -124,6 +124,79 @@
           <p class="cover-sub" id="cover-sub">2026年11月27日 星期五 · 丙午年 农历十月十九 · 点击下方任意模块进入二级工作界面</p>
         </div>
         <div class="cover-hero-right">
+          <!-- Weather Daily Pill + Rich Hover/Pin Forecast Card -->
+          <div class="weather-anchor" id="weather-anchor">
+            <button type="button" class="cover-weather-pill" id="btn-cover-weather" aria-expanded="false" aria-controls="weather-popover" title="鼠标悬浮查看 24 小时温度曲线与未来一周预报，点击可锁定或切换城市">
+              <span class="wx-pill-icon" id="wx-pill-icon" aria-hidden="true">⛅</span>
+              <span class="wx-pill-city" id="wx-pill-city">定位中</span>
+              <span class="wx-pill-temp mono" id="wx-pill-temp">--°</span>
+              <span class="wx-pill-desc" id="wx-pill-desc">天气同步中</span>
+              <span class="wx-pill-range mono" id="wx-pill-range">--°~--°</span>
+            </button>
+
+            <div class="weather-popover hidden" id="weather-popover" role="dialog" aria-label="每日天气预报详情">
+              <div class="wx-pop-head">
+                <div class="wx-pop-main">
+                  <span class="wx-pop-icon" id="wx-pop-icon" aria-hidden="true">⛅</span>
+                  <div>
+                    <div class="wx-pop-city-row">
+                      <button type="button" class="wx-pop-city-btn" id="btn-wx-city-name" title="点击切换城市">
+                        <strong id="wx-pop-city">上海</strong>
+                        <span class="wx-loc-tag" id="wx-pop-loc-tag">自动定位</span>
+                      </button>
+                      <span class="wx-pop-updated mono" id="wx-pop-updated">实时同步</span>
+                    </div>
+                    <div class="wx-pop-temp-row">
+                      <span class="wx-pop-temp mono" id="wx-pop-temp">18°</span>
+                      <span class="wx-pop-desc" id="wx-pop-desc">晴间多云</span>
+                      <span class="wx-pop-hilo mono" id="wx-pop-hilo">低 9° · 高 18°</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="wx-pop-actions">
+                  <button type="button" class="btn-ghost btn-xs" id="btn-wx-city-toggle" title="搜索并切换城市">📍 切换城市</button>
+                  <button type="button" class="icon-btn-sm" id="btn-wx-refresh" title="立即刷新天气">↻</button>
+                  <button type="button" class="icon-btn-sm" id="btn-wx-close" title="关闭天气卡片">✕</button>
+                </div>
+              </div>
+
+              <div class="wx-metrics-strip">
+                <span class="wx-metric-chip">体感 <strong class="mono" id="wx-metric-feels">--°</strong></span>
+                <span class="wx-metric-chip">湿度 <strong class="mono" id="wx-metric-hum">--%</strong></span>
+                <span class="wx-metric-chip">风速 <strong class="mono" id="wx-metric-wind">-- km/h</strong></span>
+                <span class="wx-metric-chip wx-pin-hint" id="wx-pin-state">悬浮预览 · 点击胶囊可固定</span>
+              </div>
+
+              <!-- Collapsible City Search Drawer -->
+              <div class="wx-city-panel hidden" id="wx-city-panel">
+                <div class="wx-city-search-row">
+                  <input type="search" class="wx-city-input" id="wx-city-input" placeholder="输入中/英文城市名（如 北京、成都、东京）..." autocomplete="off">
+                  <button type="button" class="btn-secondary btn-xs" id="btn-wx-auto-loc" title="恢复按当前 IP 自动定位">自动定位</button>
+                </div>
+                <div class="wx-city-results" id="wx-city-results"></div>
+              </div>
+
+              <!-- 24-Hour Smooth Temperature Curve -->
+              <div class="wx-section">
+                <div class="wx-sec-head">
+                  <span class="wx-sec-title">今日 24 小时温度曲线</span>
+                  <span class="wx-hour-readout mono" id="wx-hour-readout">悬停曲线查看逐时详情</span>
+                </div>
+                <div class="wx-chart-wrap" id="wx-hourly-chart"></div>
+              </div>
+
+              <!-- 7-Day Forecast & Weekly Summary -->
+              <div class="wx-section">
+                <div class="wx-sec-head">
+                  <span class="wx-sec-title">未来一周天气与温度简述</span>
+                  <span class="wx-week-badge" id="wx-week-range-badge">7日趋势</span>
+                </div>
+                <p class="wx-week-summary" id="wx-week-summary">正在加载未来一周天气趋势简述...</p>
+                <ul class="wx-daily-list" id="wx-daily-list"></ul>
+              </div>
+            </div>
+          </div>
+
           <div class="cover-now-shichen" id="cover-now-shichen">
             <span class="shichen-live-dot"></span>
             <span id="cover-shichen-text">当前时辰加载中...</span>
@@ -1357,18 +1430,20 @@
     </div>
   </dialog>
 
+  <div class="weather-backdrop hidden" id="weather-backdrop" aria-hidden="true"></div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261128e"></script>
-  <script defer src="js/world.js?v=20261128e"></script>
-  <script defer src="js/news.js?v=20261128e"></script>
-  <script defer src="js/food.js?v=20261128e"></script>
-  <script defer src="js/rates.js?v=20261128e"></script>
-  <script defer src="js/storage.js?v=20261128e"></script>
-  <script defer src="js/sync.js?v=20261128e"></script>
-  <script defer src="js/reminder.js?v=20261128e"></script>
-  <script defer src="js/audio.js?v=20261128e"></script>
-  <script defer src="js/markdown.js?v=20261128e"></script>
-  <script defer src="js/app.js?v=20261128e"></script>
+  <script defer src="js/almanac.js?v=20261130a"></script>
+  <script defer src="js/world.js?v=20261130a"></script>
+  <script defer src="js/news.js?v=20261130a"></script>
+  <script defer src="js/food.js?v=20261130a"></script>
+  <script defer src="js/rates.js?v=20261130a"></script>
+  <script defer src="js/weather.js?v=20261130a"></script>
+  <script defer src="js/storage.js?v=20261130a"></script>
+  <script defer src="js/sync.js?v=20261130a"></script>
+  <script defer src="js/reminder.js?v=20261130a"></script>
+  <script defer src="js/audio.js?v=20261130a"></script>
+  <script defer src="js/markdown.js?v=20261130a"></script>
+  <script defer src="js/app.js?v=20261130a"></script>
 </body>
 </html>
