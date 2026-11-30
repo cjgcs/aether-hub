@@ -301,16 +301,32 @@
     dom.btnEstPlus = $('btn-est-plus');
     dom.todoList = $('todo-list');
 
-    dom.meterEnergy = $('meter-energy');
-    dom.meterFocus = $('meter-focus');
-    dom.valEnergy = $('val-energy');
-    dom.valFocus = $('val-focus');
-    dom.trendSummary = $('trend-summary');
-    dom.trendChart = $('trend-chart');
-    dom.refHighlight = $('ref-highlight');
-    dom.refFriction = $('ref-friction');
-    dom.refTomorrow = $('ref-tomorrow');
-    dom.refNotes = $('ref-notes');
+    // Panel 03: Habits & Countdowns
+    dom.habitProgressBadge = $('habit-progress-badge');
+    dom.habitDateHint = $('habit-date-hint');
+    dom.habitList = $('habit-list');
+    dom.cdCountHint = $('cd-count-hint');
+    dom.countdownList = $('countdown-list');
+    dom.btnOpenAddHabit = $('btn-open-add-habit');
+    dom.btnOpenAddCountdown = $('btn-open-add-countdown');
+    dom.addHabitDialog = $('add-habit-dialog');
+    dom.formAddHabit = $('form-add-habit');
+    dom.btnCloseAddHabit = $('btn-close-add-habit');
+    dom.btnCancelAddHabit = $('btn-cancel-add-habit');
+    dom.hbInName = $('hb-in-name');
+    dom.hbInIcon = $('hb-in-icon');
+    dom.hbInColor = $('hb-in-color');
+    dom.hbEmojiBar = $('hb-emoji-bar');
+    dom.addCdDialog = $('add-countdown-dialog');
+    dom.formAddCd = $('form-add-countdown');
+    dom.btnCloseAddCd = $('btn-close-add-cd');
+    dom.btnCancelAddCd = $('btn-cancel-add-cd');
+    dom.cdInTitle = $('cd-in-title');
+    dom.cdInDate = $('cd-in-date');
+    dom.cdInRepeat = $('cd-in-repeat');
+    dom.cdInIcon = $('cd-in-icon');
+    dom.cdInColor = $('cd-in-color');
+    dom.cdEmojiBar = $('cd-emoji-bar');
 
     dom.toggleYaml = $('toggle-yaml');
     dom.toggleBriefing = $('toggle-briefing');
@@ -1206,59 +1222,148 @@
     });
   }
 
-  function renderSignalMeter(container, value, onSelect) {
-    container.innerHTML = '';
-    for (var lvl = 1; lvl <= 5; lvl++) {
-      (function (score) {
-        var bar = document.createElement('button');
-        bar.type = 'button'; bar.className = 'sig-bar' + (score <= value ? ' filled' : '');
-        bar.dataset.lvl = String(score);
-        bar.addEventListener('click', function () { onSelect(score); });
-        container.appendChild(bar);
-      })(lvl);
+  function renderHabits() {
+    if (!dom.habitList) return;
+    var habits = Array.isArray(store.habits) ? store.habits : [];
+    var day = currentDay();
+    var last7 = Storage.getLastNDaysKeys(selectedDate, 7);
+    var doneCount = habits.filter(function (h) { return Storage.isHabitDone(day, h.id); }).length;
+
+    if (dom.habitProgressBadge) dom.habitProgressBadge.textContent = doneCount + '/' + habits.length;
+    if (dom.habitDateHint) {
+      dom.habitDateHint.textContent = (selectedDate === Storage.todayKey() ? '今日' : selectedDate.slice(5)) + ' · 近7日轨';
     }
-  }
 
-  function renderReflection() {
-    var ref = currentDay().reflection;
-    renderSignalMeter(dom.meterEnergy, ref.energy || 4, function (v) { ref.energy = v; persist(); renderReflection(); renderMarkdown(); });
-    renderSignalMeter(dom.meterFocus, ref.focusScore || 4, function (v) { ref.focusScore = v; persist(); renderReflection(); renderMarkdown(); });
-    dom.valEnergy.textContent = (ref.energy || 4) + '/5';
-    dom.valFocus.textContent = (ref.focusScore || 4) + '/5';
-    if (document.activeElement !== dom.refHighlight) dom.refHighlight.value = ref.highlight || '';
-    if (document.activeElement !== dom.refFriction) dom.refFriction.value = ref.friction || '';
-    if (document.activeElement !== dom.refTomorrow) dom.refTomorrow.value = ref.tomorrow || '';
-    if (document.activeElement !== dom.refNotes) dom.refNotes.value = ref.notes || '';
-  }
+    dom.habitList.innerHTML = '';
+    if (!habits.length) {
+      dom.habitList.innerHTML = '<li class="todo-empty"><span class="mono">NO HABITS</span>点击右上角「+ 习惯」添加每日打卡项</li>';
+      return;
+    }
 
-  function renderTrendChart() {
-    var keys = Storage.getLastNDaysKeys(Storage.todayKey(), 7);
-    var total7d = 0, maxMins = 25;
-    var entries = keys.map(function (k) {
-      var d = store.days && store.days[k];
-      var mins = d && Array.isArray(d.sessions) ? d.sessions.reduce(function (s, x) { return s + (Number(x.durationMin) || 0); }, 0) : 0;
-      total7d += mins; if (mins > maxMins) maxMins = mins;
-      return { key: k, mins: mins };
+    habits.forEach(function (habit) {
+      var done = Storage.isHabitDone(day, habit.id);
+      var st = Storage.computeHabitStreak(store, habit.id, selectedDate);
+      var colorCls = 'c-' + (habit.color || 'green');
+
+      var li = document.createElement('li');
+      li.className = 'habit-row' + (done ? ' done' : '');
+      li.title = done ? '点击取消该日打卡' : '点击一键完成打卡';
+
+      var dotsHtml = last7.map(function (dk, idx) {
+        var dObj = store.days && store.days[dk];
+        var hit = Storage.isHabitDone(dObj, habit.id);
+        return '<span class="hb-dot' + (hit ? (' hit ' + colorCls) : '') + (idx === 6 ? ' cur' : '') + '" title="' + dk + (hit ? ' 已打卡' : ' 未打卡') + '"></span>';
+      }).join('');
+
+      li.innerHTML =
+        '<span class="hb-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>' +
+        '<span class="hb-ico" aria-hidden="true">' + Markdown.escapeHtml(habit.icon || '🎯') + '</span>' +
+        '<span class="hb-name">' + Markdown.escapeHtml(habit.name) + '</span>' +
+        '<span class="hb-dots" aria-hidden="true">' + dotsHtml + '</span>' +
+        '<span class="hb-streak mono' + (st.streak > 0 ? ' hot' : '') + '">' + (st.streak > 0 ? ('🔥 ' + st.streak + '天') : '0天') + '</span>' +
+        '<button type="button" class="hc-del-btn" title="删除习惯" aria-label="删除习惯">✕</button>';
+
+      li.addEventListener('click', function () {
+        var nowDone = Storage.toggleHabitCheck(store, selectedDate, habit.id);
+        persist();
+        renderHabits();
+        renderMarkdown();
+        if (nowDone) {
+          var nextSt = Storage.computeHabitStreak(store, habit.id, selectedDate);
+          showToast((habit.icon || '✓') + ' 「' + habit.name + '」打卡成功！连续 ' + nextSt.streak + ' 天', 'success');
+        }
+      });
+
+      li.querySelector('.hc-del-btn').addEventListener('click', function (e) {
+        e.stopPropagation();
+        store.habits = (store.habits || []).filter(function (x) { return x.id !== habit.id; });
+        Storage.recordDeletedHabit(store, habit.id);
+        persist();
+        renderHabits();
+        renderMarkdown();
+        showToast('已删除习惯：' + habit.name);
+      });
+
+      dom.habitList.appendChild(li);
     });
-    dom.trendSummary.textContent = '近 7 天累计 ' + total7d + 'm · 点击柱条切换日期';
-    dom.trendChart.innerHTML = '';
-    entries.forEach(function (entry) {
-      var col = document.createElement('button');
-      col.type = 'button';
-      col.className = 'trend-col' + (entry.key === selectedDate ? ' selected' : '') + (entry.mins > 0 ? ' has-data' : '');
-      col.title = entry.key + ' · 专注 ' + entry.mins + ' 分钟';
-      var pct = entry.mins > 0 ? Math.max(18, Math.round((entry.mins / maxMins) * 100)) : 12;
-      col.innerHTML = '<div class="trend-bar-wrap"><div class="trend-bar" style="height:' + pct + '%"></div></div><span class="trend-day">' + entry.key.slice(8) + '</span>';
-      col.addEventListener('click', function () { selectDate(entry.key); });
-      dom.trendChart.appendChild(col);
+  }
+
+  function getSortedCountdownEntries(baseDateKey) {
+    var list = Array.isArray(store.countdowns) ? store.countdowns : [];
+    return list.map(function (cd) {
+      var st = Storage.computeCountdownStatus(cd, baseDateKey);
+      return Object.assign({}, cd, st);
+    }).sort(function (a, b) {
+      // Upcoming & Today first (smallest days first), Past anniversaries after
+      var aPast = a.kind === 'past' ? 1 : 0;
+      var bPast = b.kind === 'past' ? 1 : 0;
+      if (aPast !== bPast) return aPast - bPast;
+      return a.days - b.days;
+    });
+  }
+
+  function renderCountdowns() {
+    if (!dom.countdownList) return;
+    var items = getSortedCountdownEntries(selectedDate);
+    if (dom.cdCountHint) dom.cdCountHint.textContent = items.length ? ('共 ' + items.length + ' 项 · 最近置顶') : '暂无倒数日';
+
+    dom.countdownList.innerHTML = '';
+    if (!items.length) {
+      dom.countdownList.innerHTML = '<li class="todo-empty"><span class="mono">NO COUNTDOWN</span>点击「+ 倒数日」添加发薪日、假期或生日</li>';
+      return;
+    }
+
+    items.forEach(function (cd) {
+      var li = document.createElement('li');
+      li.className = 'cd-card c-' + (cd.color || 'yellow') + (cd.kind === 'today' ? ' is-today' : '') + (cd.kind === 'past' ? ' is-past' : '');
+      var daysHtml = cd.kind === 'today'
+        ? '<span class="cd-days">🎉 就是今天</span>'
+        : (cd.kind === 'past'
+          ? '<span class="cd-days">已过去 <em class="mono">' + cd.days + '</em> 天</span>'
+          : '<span class="cd-days">还有 <em class="mono">' + cd.days + '</em> 天</span>');
+
+      li.innerHTML =
+        '<div class="cd-top">' +
+          '<span class="cd-ico" aria-hidden="true">' + Markdown.escapeHtml(cd.icon || '⏳') + '</span>' +
+          '<span class="cd-title">' + Markdown.escapeHtml(cd.title) + '</span>' +
+          '<span class="cd-repeat">' + Markdown.escapeHtml(cd.repeatLabel) + '</span>' +
+          '<button type="button" class="hc-del-btn" title="删除倒数日" aria-label="删除倒数日">✕</button>' +
+        '</div>' +
+        '<div class="cd-bottom">' +
+          '<span class="cd-date mono">' + Markdown.escapeHtml(cd.nextDate + ' · ' + Storage.getWeekdayZh(cd.nextDate)) + '</span>' +
+          daysHtml +
+        '</div>';
+
+      li.querySelector('.hc-del-btn').addEventListener('click', function () {
+        store.countdowns = (store.countdowns || []).filter(function (x) { return x.id !== cd.id; });
+        Storage.recordDeletedCountdown(store, cd.id);
+        persist();
+        renderCountdowns();
+        renderMarkdown();
+        showToast('已删除倒数日：' + cd.title);
+      });
+
+      dom.countdownList.appendChild(li);
     });
   }
 
   function buildMarkdownOpts() {
+    var day = currentDay();
+    var habitsSummary = (store.habits || []).map(function (h) {
+      return {
+        id: h.id,
+        name: h.name,
+        icon: h.icon,
+        done: Storage.isHabitDone(day, h.id),
+        streak: Storage.computeHabitStreak(store, h.id, selectedDate).streak
+      };
+    });
     return {
       includeYaml: Boolean(store.settings.includeYaml),
       includeBriefing: Boolean(store.settings.includeBriefing),
       almanac: Almanac.computeAlmanac(selectedDate),
+      habitsSummary: habitsSummary,
+      countdownsSummary: getSortedCountdownEntries(selectedDate).slice(0, 6),
       bookmarkedNews: (store.news || []).filter(function (n) { return n.bookmarked; }),
       bookmarkedEvents: (store.worldEvents || []).filter(function (e) { return e.bookmarked; })
     };
@@ -1281,7 +1386,7 @@
     var cur = (todayDay.reflection.notes || '').trim();
     todayDay.reflection.notes = cur ? (cur + '\n' + line) : line;
     persist();
-    if (selectedDate === Storage.todayKey()) { renderReflection(); renderMarkdown(); }
+    if (selectedDate === Storage.todayKey()) { renderMarkdown(); }
   }
 
   function addTaskToToday(title, priority) {
@@ -1634,8 +1739,8 @@
     renderLockedTarget();
     renderRollover();
     renderTodos();
-    renderReflection();
-    renderTrendChart();
+    renderHabits();
+    renderCountdowns();
     renderMarkdown();
     if (activeView === 'cover') renderCoverView();
     if (activeView === 'world') renderWorldView();
@@ -3006,9 +3111,9 @@
     dom.btnJumpToday.addEventListener('click', function () { selectDate(Storage.todayKey()); });
 
     dom.btnClearDemo.addEventListener('click', function () {
-      store = Storage.createEmptyStore(store.settings, store.news, store.worldEvents, store.food);
+      store = Storage.createEmptyStore(store.settings, store.news, store.worldEvents, store.food, store.habits, store.countdowns);
       persist(); selectedDate = Storage.todayKey(); resetTimer(); renderAll();
-      showToast('已清空示例待办与复盘，开始你的真实记录！', 'success');
+      showToast('已清空示例待办，开始你的真实记录！', 'success');
     });
 
     // Pomodoro & Audio
@@ -3077,16 +3182,83 @@
     });
     dom.btnRolloverDismiss.addEventListener('click', function () { currentDay().rolloverDismissed = true; persist(); renderRollover(); });
 
-    // Reflection & Markdown
-    [[dom.refHighlight, 'highlight'], [dom.refFriction, 'friction'], [dom.refTomorrow, 'tomorrow'], [dom.refNotes, 'notes']].forEach(function (pair) {
-      pair[0].addEventListener('input', function () { currentDay().reflection[pair[1]] = pair[0].value; persist(); renderMarkdown(); });
-    });
+    // Habits & Countdowns Modals + Markdown Export
+    if (dom.btnOpenAddHabit && dom.addHabitDialog) {
+      dom.btnOpenAddHabit.addEventListener('click', function () {
+        dom.formAddHabit.reset();
+        dom.hbInIcon.value = '🎯';
+        dom.addHabitDialog.showModal();
+        setTimeout(function () { dom.hbInName.focus(); }, 30);
+      });
+      dom.btnCloseAddHabit.addEventListener('click', function () { dom.addHabitDialog.close(); });
+      dom.btnCancelAddHabit.addEventListener('click', function () { dom.addHabitDialog.close(); });
+      dom.addHabitDialog.addEventListener('click', function (e) { if (e.target === dom.addHabitDialog) dom.addHabitDialog.close(); });
+      dom.hbEmojiBar.querySelectorAll('.hc-emoji-btn').forEach(function (b) {
+        b.addEventListener('click', function () { dom.hbInIcon.value = b.dataset.emoji; });
+      });
+      dom.formAddHabit.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = (dom.hbInName.value || '').trim();
+        if (!name) return;
+        if (!Array.isArray(store.habits)) store.habits = [];
+        store.habits.push({
+          id: Storage.uid('hb'),
+          name: name,
+          icon: (dom.hbInIcon.value || '🎯').trim(),
+          color: dom.hbInColor.value || 'green',
+          updatedAt: Date.now()
+        });
+        persist();
+        dom.addHabitDialog.close();
+        renderHabits();
+        renderMarkdown();
+        showToast('已添加每日习惯：' + name, 'success');
+      });
+    }
+
+    if (dom.btnOpenAddCountdown && dom.addCdDialog) {
+      dom.btnOpenAddCountdown.addEventListener('click', function () {
+        dom.formAddCd.reset();
+        dom.cdInDate.value = Storage.offsetDateKey(Storage.todayKey(), 7);
+        dom.cdInIcon.value = '🎉';
+        dom.addCdDialog.showModal();
+        setTimeout(function () { dom.cdInTitle.focus(); }, 30);
+      });
+      dom.btnCloseAddCd.addEventListener('click', function () { dom.addCdDialog.close(); });
+      dom.btnCancelAddCd.addEventListener('click', function () { dom.addCdDialog.close(); });
+      dom.addCdDialog.addEventListener('click', function (e) { if (e.target === dom.addCdDialog) dom.addCdDialog.close(); });
+      dom.cdEmojiBar.querySelectorAll('.hc-emoji-btn').forEach(function (b) {
+        b.addEventListener('click', function () { dom.cdInIcon.value = b.dataset.emoji; });
+      });
+      dom.formAddCd.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var title = (dom.cdInTitle.value || '').trim();
+        var targetDate = dom.cdInDate.value;
+        if (!title || !targetDate) return;
+        if (!Array.isArray(store.countdowns)) store.countdowns = [];
+        store.countdowns.push({
+          id: Storage.uid('cd'),
+          title: title,
+          icon: (dom.cdInIcon.value || '🎉').trim(),
+          targetDate: targetDate,
+          repeat: dom.cdInRepeat.value || 'none',
+          color: dom.cdInColor.value || 'yellow',
+          updatedAt: Date.now()
+        });
+        persist();
+        dom.addCdDialog.close();
+        renderCountdowns();
+        renderMarkdown();
+        showToast('已添加重要倒数日：' + title, 'success');
+      });
+    }
+
     dom.toggleYaml.addEventListener('change', function (e) { store.settings.includeYaml = e.target.checked; persist(); renderMarkdown(); });
     dom.toggleBriefing.addEventListener('change', function (e) { store.settings.includeBriefing = e.target.checked; persist(); renderMarkdown(); });
     document.querySelectorAll('.view-tab').forEach(function (b) { b.addEventListener('click', function () { mdViewMode = b.dataset.mdView; renderMarkdown(); }); });
     dom.btnCopyMd.addEventListener('click', copyMarkdown);
     dom.btnExportMd.addEventListener('click', function () {
-      var name = selectedDate + '-效率复盘.md';
+      var name = selectedDate + '-效率日志.md';
       downloadFile(name, Markdown.generate(selectedDate, currentDay(), buildMarkdownOpts()), 'text/markdown;charset=utf-8');
       showToast('已导出 ' + name, 'success');
     });
@@ -3556,15 +3728,16 @@
     document.addEventListener('keydown', function (e) {
       var tag = document.activeElement && document.activeElement.tagName;
       var isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      var anyModalOpen = dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open || dom.todoModal.open || dom.remAlertDialog.open || (dom.addHabitDialog && dom.addHabitDialog.open) || (dom.addCdDialog && dom.addCdDialog.open);
       if (e.key === 'Escape') {
         if (weatherOpen) { closeWeatherPopover(); return; }
         if (!dom.hudOverlay.classList.contains('hidden')) { dom.hudOverlay.classList.add('hidden'); return; }
-        if (!dom.settingsDialog.open && !dom.addEventDialog.open && !dom.addNewsDialog.open && !dom.addFoodDialog.open && !dom.todoModal.open && !dom.remAlertDialog.open && activeView !== 'cover') {
+        if (!anyModalOpen && activeView !== 'cover') {
           switchView('cover');
         }
         return;
       }
-      if (isTyping || dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open || dom.todoModal.open || dom.remAlertDialog.open) return;
+      if (isTyping || anyModalOpen) return;
       if (e.code === 'Space') { e.preventDefault(); toggleTimer(); }
       else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); dom.hudOverlay.classList.toggle('hidden'); }
       else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetTimer(); }

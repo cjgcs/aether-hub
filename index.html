@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130f">
+  <link rel="stylesheet" href="css/styles.css?v=20261130g">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -231,7 +231,7 @@
           <div class="cover-card-head">
             <div class="panel-title-group">
               <span class="panel-badge badge-blue mono">01</span>
-              <h2 class="panel-title">效率工作台 · 番茄钟 & 待办 & 复盘</h2>
+              <h2 class="panel-title">效率工作台 · 番茄钟 & 待办 & 打卡</h2>
             </div>
             <div class="cover-head-acts">
               <button type="button" class="btn-primary btn-xs" id="btn-cover-new-todo">+ 新增待办</button>
@@ -545,53 +545,38 @@
           </article>
         </section>
 
-        <section class="pane pane-right" aria-label="复盘与导出区">
-          <article class="panel panel-reflection accent-green">
+        <section class="pane pane-right" aria-label="习惯打卡、倒数日与日志导出区">
+          <article class="panel panel-hc accent-green">
             <div class="panel-header">
               <div class="panel-title-group">
                 <span class="panel-badge badge-green mono">03</span>
-                <h2 class="panel-title">每日复盘 & 专注趋势</h2>
+                <h2 class="panel-title">每日习惯打卡 & 重要倒数日</h2>
+                <span class="badge-count mono" id="habit-progress-badge">0/0</span>
               </div>
-
-              <div class="signal-meters">
-                <div class="signal-group" data-metric="energy">
-                  <span class="signal-label">能量</span>
-                  <div class="signal-bars" id="meter-energy" role="radiogroup" aria-label="能量打分"></div>
-                  <span class="signal-num mono" id="val-energy">4/5</span>
-                </div>
-                <div class="signal-group" data-metric="focusScore">
-                  <span class="signal-label">专注</span>
-                  <div class="signal-bars" id="meter-focus" role="radiogroup" aria-label="专注度打分"></div>
-                  <span class="signal-num mono" id="val-focus">4/5</span>
-                </div>
+              <div class="hc-head-actions">
+                <button type="button" class="btn-secondary btn-xs" id="btn-open-add-habit">+ 习惯</button>
+                <button type="button" class="btn-blue-soft btn-xs" id="btn-open-add-countdown">+ 倒数日</button>
               </div>
             </div>
 
-            <div class="trend-strip">
-              <div class="trend-info">
-                <span class="trend-title mono">7-DAY FOCUS</span>
-                <span class="trend-summary mono" id="trend-summary">近 7 天累计 0m · 点击柱条切换日期</span>
+            <div class="hc-split">
+              <!-- Left: Daily Habits Check-In + Streak + 7-Day Dots -->
+              <div class="hc-col hc-col-habits">
+                <div class="hc-col-head">
+                  <span class="hc-col-title">🔥 每日习惯打卡</span>
+                  <span class="hc-col-sub mono" id="habit-date-hint">今日 · 近7日轨</span>
+                </div>
+                <ul class="habit-list" id="habit-list" aria-label="每日习惯打卡列表"></ul>
               </div>
-              <div class="trend-chart" id="trend-chart" role="group" aria-label="近七天专注趋势图"></div>
-            </div>
 
-            <div class="reflection-grid">
-              <label class="ref-field">
-                <span class="ref-label"><em class="mono">01</em> 今日高亮</span>
-                <textarea id="ref-highlight" rows="2" placeholder="今天最有成就感、最值得记住的进展是什么？"></textarea>
-              </label>
-              <label class="ref-field">
-                <span class="ref-label"><em class="mono">02</em> 阻碍与改进</span>
-                <textarea id="ref-friction" rows="2" placeholder="什么打断了心流？明天如何规避或优化？"></textarea>
-              </label>
-              <label class="ref-field">
-                <span class="ref-label"><em class="mono">03</em> 明日首要目标</span>
-                <textarea id="ref-tomorrow" rows="2" placeholder="明天一早最先启动的核心任务（1~3 件）..."></textarea>
-              </label>
-              <label class="ref-field">
-                <span class="ref-label"><em class="mono">04</em> 自由备注</span>
-                <textarea id="ref-notes" rows="2" placeholder="灵感碎片、新闻摘录或情绪记录..."></textarea>
-              </label>
+              <!-- Right: Important Countdowns (One-Time / Monthly / Yearly) -->
+              <div class="hc-col hc-col-cd">
+                <div class="hc-col-head">
+                  <span class="hc-col-title">⏳ 重要倒数日</span>
+                  <span class="hc-col-sub mono" id="cd-count-hint">按最近排序</span>
+                </div>
+                <ul class="countdown-list" id="countdown-list" aria-label="重要倒数日列表"></ul>
+              </div>
             </div>
           </article>
 
@@ -1607,6 +1592,112 @@
     </div>
   </dialog>
 
+  <!-- Add Habit Modal -->
+  <dialog class="cockpit-dialog" id="add-habit-dialog" aria-labelledby="add-habit-title">
+    <form class="dialog-shell" id="form-add-habit">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-green mono">HABIT</span>
+          <h3 id="add-habit-title">新增每日习惯</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-add-habit" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <label class="cfg-input-group"><span>习惯名称 *</span><input type="text" id="hb-in-name" required maxlength="32" placeholder="例如：喝水 8 杯 / 跑步 30 分钟 / 背单词..."></label>
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group">
+            <span>图标 Emoji</span>
+            <input type="text" id="hb-in-icon" maxlength="4" value="🎯" placeholder="💧">
+          </label>
+          <label class="cfg-input-group">
+            <span>主题色</span>
+            <select id="hb-in-color">
+              <option value="green">翠绿</option>
+              <option value="blue">湖蓝</option>
+              <option value="yellow">暖金</option>
+              <option value="purple">紫罗兰</option>
+              <option value="red">珊瑚红</option>
+            </select>
+          </label>
+        </div>
+        <div class="hc-emoji-bar" id="hb-emoji-bar" aria-label="常用习惯图标">
+          <button type="button" class="hc-emoji-btn" data-emoji="💧">💧</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🏃">🏃</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="📖">📖</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🌙">🌙</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🧘">🧘</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🥗">🥗</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="✍️">✍️</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="💊">💊</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🎯">🎯</button>
+        </div>
+        <div class="cfg-inline-actions">
+          <button type="submit" class="btn-primary btn-sm">添加到打卡清单</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-cancel-add-habit">取消</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add Countdown Modal -->
+  <dialog class="cockpit-dialog" id="add-countdown-dialog" aria-labelledby="add-cd-title">
+    <form class="dialog-shell" id="form-add-countdown">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-yellow mono">COUNTDOWN</span>
+          <h3 id="add-cd-title">新增重要倒数日</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-add-cd" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <label class="cfg-input-group"><span>事件名称 *</span><input type="text" id="cd-in-title" required maxlength="32" placeholder="例如：发薪日 / 春节假期 / 生日 / 项目上线..."></label>
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group"><span>目标日期 *</span><input type="date" id="cd-in-date" required></label>
+          <label class="cfg-input-group">
+            <span>重复周期</span>
+            <select id="cd-in-repeat">
+              <option value="none">单次目标日 / 纪念日</option>
+              <option value="monthly">每月重复（如发薪日/还款）</option>
+              <option value="yearly">每年重复（如生日/节日）</option>
+            </select>
+          </label>
+        </div>
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group"><span>图标 Emoji</span><input type="text" id="cd-in-icon" maxlength="4" value="🎉"></label>
+          <label class="cfg-input-group">
+            <span>卡片配色</span>
+            <select id="cd-in-color">
+              <option value="yellow">暖金</option>
+              <option value="red">珊瑚红</option>
+              <option value="blue">湖蓝</option>
+              <option value="green">翠绿</option>
+              <option value="purple">紫罗兰</option>
+            </select>
+          </label>
+        </div>
+        <div class="hc-emoji-bar" id="cd-emoji-bar" aria-label="常用倒数日图标">
+          <button type="button" class="hc-emoji-btn" data-emoji="💰">💰</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🎉">🎉</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="✈️">✈️</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🎂">🎂</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="📝">📝</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🏆">🏆</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="❤️">❤️</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🏠">🏠</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="📅">📅</button>
+        </div>
+        <div class="cfg-inline-actions">
+          <button type="submit" class="btn-primary btn-sm">添加到倒数日</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-cancel-add-cd">取消</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <div class="weather-backdrop hidden" id="weather-backdrop" aria-hidden="true"></div>
   <div class="sync-dirty-bar hidden" id="sync-dirty-bar" role="status" aria-live="polite">
     <span class="sync-dirty-dot" aria-hidden="true"></span>
@@ -1616,17 +1707,17 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130f"></script>
-  <script defer src="js/world.js?v=20261130f"></script>
-  <script defer src="js/news.js?v=20261130f"></script>
-  <script defer src="js/food.js?v=20261130f"></script>
-  <script defer src="js/rates.js?v=20261130f"></script>
-  <script defer src="js/weather.js?v=20261130f"></script>
-  <script defer src="js/storage.js?v=20261130f"></script>
-  <script defer src="js/sync.js?v=20261130f"></script>
-  <script defer src="js/reminder.js?v=20261130f"></script>
-  <script defer src="js/audio.js?v=20261130f"></script>
-  <script defer src="js/markdown.js?v=20261130f"></script>
-  <script defer src="js/app.js?v=20261130f"></script>
+  <script defer src="js/almanac.js?v=20261130g"></script>
+  <script defer src="js/world.js?v=20261130g"></script>
+  <script defer src="js/news.js?v=20261130g"></script>
+  <script defer src="js/food.js?v=20261130g"></script>
+  <script defer src="js/rates.js?v=20261130g"></script>
+  <script defer src="js/weather.js?v=20261130g"></script>
+  <script defer src="js/storage.js?v=20261130g"></script>
+  <script defer src="js/sync.js?v=20261130g"></script>
+  <script defer src="js/reminder.js?v=20261130g"></script>
+  <script defer src="js/audio.js?v=20261130g"></script>
+  <script defer src="js/markdown.js?v=20261130g"></script>
+  <script defer src="js/app.js?v=20261130g"></script>
 </body>
 </html>

@@ -79,6 +79,7 @@
       tasks: [],
       lockedTaskId: null,
       sessions: [],
+      habitChecks: {},
       meals: {
         breakfast: null,
         lunch: null,
@@ -96,6 +97,102 @@
     };
   }
 
+  function defaultHabits() {
+    return [
+      { id: 'hb_water', name: '喝水 8 杯', icon: '💧', color: 'blue', updatedAt: 1 },
+      { id: 'hb_sport', name: '运动 30 分钟', icon: '🏃', color: 'green', updatedAt: 1 },
+      { id: 'hb_read',  name: '阅读 / 学习', icon: '📖', color: 'purple', updatedAt: 1 },
+      { id: 'hb_sleep', name: '早睡不熬夜', icon: '🌙', color: 'yellow', updatedAt: 1 }
+    ];
+  }
+
+  function defaultCountdowns() {
+    var today = todayKey();
+    var y = Number(today.slice(0, 4)) || 2026;
+    return [
+      { id: 'cd_payday',  title: '发薪日',   icon: '💰', targetDate: today.slice(0, 8) + '15', repeat: 'monthly', color: 'yellow', updatedAt: 1 },
+      { id: 'cd_newyear', title: '元旦假期', icon: '🎉', targetDate: (y + 1) + '-01-01',       repeat: 'yearly',  color: 'red',    updatedAt: 1 }
+    ];
+  }
+
+  function daysInMonth(year, month1Based) {
+    return new Date(year, month1Based, 0).getDate();
+  }
+
+  function computeCountdownStatus(cd, baseDateKey) {
+    var baseKey = baseDateKey || todayKey();
+    var baseDate = parseDateKey(baseKey);
+    var baseMs = Date.UTC(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+    var parts = String(cd.targetDate || baseKey).split('-');
+    var ty = Number(parts[0]) || baseDate.getFullYear();
+    var tm = Number(parts[1]) || (baseDate.getMonth() + 1);
+    var td = Number(parts[2]) || baseDate.getDate();
+    var repeat = cd.repeat || 'none';
+
+    var nextY = ty, nextM = tm, nextD = td;
+    if (repeat === 'monthly') {
+      nextY = baseDate.getFullYear();
+      nextM = baseDate.getMonth() + 1;
+      nextD = Math.min(td, daysInMonth(nextY, nextM));
+      var candMs = Date.UTC(nextY, nextM - 1, nextD);
+      if (candMs < baseMs) {
+        nextM += 1;
+        if (nextM > 12) { nextM = 1; nextY += 1; }
+        nextD = Math.min(td, daysInMonth(nextY, nextM));
+      }
+    } else if (repeat === 'yearly') {
+      nextY = baseDate.getFullYear();
+      nextM = tm;
+      nextD = Math.min(td, daysInMonth(nextY, nextM));
+      var candYMs = Date.UTC(nextY, nextM - 1, nextD);
+      if (candYMs < baseMs) {
+        nextY += 1;
+        nextD = Math.min(td, daysInMonth(nextY, nextM));
+      }
+    }
+
+    var targetMs = Date.UTC(nextY, nextM - 1, nextD);
+    var diffDays = Math.round((targetMs - baseMs) / 86400000);
+    var nextDateKey = nextY + '-' + pad2(nextM) + '-' + pad2(nextD);
+
+    if (diffDays === 0) {
+      return { days: 0, signedDays: 0, kind: 'today', nextDate: nextDateKey, repeatLabel: repeat === 'monthly' ? '每月' : (repeat === 'yearly' ? '每年' : '单次') };
+    }
+    if (diffDays > 0) {
+      return { days: diffDays, signedDays: diffDays, kind: 'upcoming', nextDate: nextDateKey, repeatLabel: repeat === 'monthly' ? '每月' : (repeat === 'yearly' ? '每年' : '单次') };
+    }
+    return { days: Math.abs(diffDays), signedDays: diffDays, kind: 'past', nextDate: nextDateKey, repeatLabel: '纪念' };
+  }
+
+  function isHabitDone(day, habitId) {
+    if (!day || !day.habitChecks || !habitId) return false;
+    var rec = day.habitChecks[habitId];
+    return Boolean(rec && rec.done);
+  }
+
+  function toggleHabitCheck(store, dateKey, habitId) {
+    var day = ensureDay(store, dateKey);
+    if (!day.habitChecks || typeof day.habitChecks !== 'object') day.habitChecks = {};
+    var nextDone = !isHabitDone(day, habitId);
+    day.habitChecks[habitId] = { done: nextDone, updatedAt: Date.now() };
+    return nextDone;
+  }
+
+  function computeHabitStreak(store, habitId, refDateKey) {
+    var curKey = refDateKey || todayKey();
+    var day0 = store.days && store.days[curKey];
+    var doneToday = isHabitDone(day0, habitId);
+    var cursor = doneToday ? curKey : offsetDateKey(curKey, -1);
+    var streak = 0;
+    for (var i = 0; i < 365; i++) {
+      var d = store.days && store.days[cursor];
+      if (!isHabitDone(d, habitId)) break;
+      streak += 1;
+      cursor = offsetDateKey(cursor, -1);
+    }
+    return { streak: streak, doneToday: doneToday };
+  }
+
   function defaultFoodState() {
     return window.Aether.Food ? window.Aether.Food.createDefaultFoodState() : { customDishes: [], blockedIds: [] };
   }
@@ -108,7 +205,7 @@
     return window.Aether.World ? window.Aether.World.createDefaultEvents() : [];
   }
 
-  function createEmptyStore(existingSettings, existingNews, existingEvents, existingFood) {
+  function createEmptyStore(existingSettings, existingNews, existingEvents, existingFood, existingHabits, existingCountdowns) {
     var today = todayKey();
     var store = {
       version: 2,
@@ -116,11 +213,15 @@
       updatedAt: Date.now(),
       settingsUpdatedAt: Date.now(),
       deletedTaskIds: {},
+      deletedHabitIds: {},
+      deletedCountdownIds: {},
       deletedDishIds: {},
       deletedNewsIds: {},
       deletedEventIds: {},
       settings: Object.assign(defaultSettings(), existingSettings || {}),
       days: {},
+      habits: Array.isArray(existingHabits) ? existingHabits : defaultHabits(),
+      countdowns: Array.isArray(existingCountdowns) ? existingCountdowns : defaultCountdowns(),
       news: Array.isArray(existingNews) && existingNews.length ? existingNews : defaultNewsList(),
       worldEvents: Array.isArray(existingEvents) && existingEvents.length ? existingEvents : defaultWorldEventsList(),
       food: existingFood && typeof existingFood === 'object' ? existingFood : defaultFoodState()
@@ -227,6 +328,7 @@
       var d = store.days[dateKey];
       if (!Array.isArray(d.tasks)) d.tasks = [];
       if (!Array.isArray(d.sessions)) d.sessions = [];
+      if (!d.habitChecks || typeof d.habitChecks !== 'object') d.habitChecks = {};
       if (!d.meals || typeof d.meals !== 'object') d.meals = { breakfast: null, lunch: null, dinner: null };
       if (!d.reflection) d.reflection = createEmptyDay().reflection;
     }
@@ -261,9 +363,17 @@
       if (!Array.isArray(parsed.food.blockedIds)) parsed.food.blockedIds = [];
     }
     if (!parsed.deletedTaskIds || typeof parsed.deletedTaskIds !== 'object') parsed.deletedTaskIds = {};
+    if (!parsed.deletedHabitIds || typeof parsed.deletedHabitIds !== 'object') parsed.deletedHabitIds = {};
+    if (!parsed.deletedCountdownIds || typeof parsed.deletedCountdownIds !== 'object') parsed.deletedCountdownIds = {};
     if (!parsed.deletedDishIds || typeof parsed.deletedDishIds !== 'object') parsed.deletedDishIds = {};
     if (!parsed.deletedNewsIds || typeof parsed.deletedNewsIds !== 'object') parsed.deletedNewsIds = {};
     if (!parsed.deletedEventIds || typeof parsed.deletedEventIds !== 'object') parsed.deletedEventIds = {};
+    if (!Array.isArray(parsed.habits)) {
+      parsed.habits = defaultHabits().filter(function (h) { return !parsed.deletedHabitIds[h.id]; });
+    }
+    if (!Array.isArray(parsed.countdowns)) {
+      parsed.countdowns = defaultCountdowns().filter(function (c) { return !parsed.deletedCountdownIds[c.id]; });
+    }
     ensureDay(parsed, todayKey());
     return parsed;
   }
@@ -335,6 +445,23 @@
     var tasks = mergeById(localDay.tasks || [], remoteDay.tasks || [], deletedTaskIds, preferLocal);
     var sessions = mergeById(localDay.sessions || [], remoteDay.sessions || [], null, preferLocal);
 
+    // Merge habitChecks per habitId by newer updatedAt
+    var lh = localDay.habitChecks || {};
+    var rh = remoteDay.habitChecks || {};
+    var habitChecks = {};
+    var hbKeys = {};
+    Object.keys(lh).forEach(function (k) { hbKeys[k] = true; });
+    Object.keys(rh).forEach(function (k) { hbKeys[k] = true; });
+    Object.keys(hbKeys).forEach(function (k) {
+      var a = lh[k], b = rh[k];
+      if (a && !b) habitChecks[k] = Object.assign({}, a);
+      else if (!a && b) habitChecks[k] = Object.assign({}, b);
+      else if (a && b) {
+        var at = Number(a.updatedAt) || 0, bt = Number(b.updatedAt) || 0;
+        habitChecks[k] = Object.assign({}, (at > bt || (at === bt && preferLocal)) ? a : b);
+      }
+    });
+
     // Merge meals: never overwrite a recorded meal with null
     var lm = localDay.meals || {};
     var rm = remoteDay.meals || {};
@@ -373,6 +500,7 @@
       tasks: tasks,
       lockedTaskId: lockedId,
       sessions: sessions,
+      habitChecks: habitChecks,
       meals: meals,
       reflection: reflection,
       rolloverDismissed: Boolean(localDay.rolloverDismissed || remoteDay.rolloverDismissed)
@@ -405,6 +533,8 @@
     var preferLocal = localTs >= remoteTs;
 
     var deletedTaskIds = mergeTombstones(localStore.deletedTaskIds, remoteStore.deletedTaskIds);
+    var deletedHabitIds = mergeTombstones(localStore.deletedHabitIds, remoteStore.deletedHabitIds);
+    var deletedCountdownIds = mergeTombstones(localStore.deletedCountdownIds, remoteStore.deletedCountdownIds);
     var deletedDishIds = mergeTombstones(localStore.deletedDishIds, remoteStore.deletedDishIds);
     var deletedNewsIds = mergeTombstones(localStore.deletedNewsIds, remoteStore.deletedNewsIds);
     var deletedEventIds = mergeTombstones(localStore.deletedEventIds, remoteStore.deletedEventIds);
@@ -435,11 +565,15 @@
       updatedAt: Math.max(localTs, remoteTs, Date.now()),
       settingsUpdatedAt: Math.max(lSetTs, rSetTs),
       deletedTaskIds: deletedTaskIds,
+      deletedHabitIds: deletedHabitIds,
+      deletedCountdownIds: deletedCountdownIds,
       deletedDishIds: deletedDishIds,
       deletedNewsIds: deletedNewsIds,
       deletedEventIds: deletedEventIds,
       settings: mergedSettings,
       days: mergedDays,
+      habits: mergeById(localStore.habits || [], remoteStore.habits || [], deletedHabitIds, preferLocal),
+      countdowns: mergeById(localStore.countdowns || [], remoteStore.countdowns || [], deletedCountdownIds, preferLocal),
       news: mergeById(localStore.news || [], remoteStore.news || [], deletedNewsIds, preferLocal),
       worldEvents: mergeById(localStore.worldEvents || [], remoteStore.worldEvents || [], deletedEventIds, preferLocal),
       food: {
@@ -454,6 +588,18 @@
     if (!store || !taskId) return;
     if (!store.deletedTaskIds || typeof store.deletedTaskIds !== 'object') store.deletedTaskIds = {};
     store.deletedTaskIds[taskId] = Date.now();
+  }
+
+  function recordDeletedHabit(store, habitId) {
+    if (!store || !habitId) return;
+    if (!store.deletedHabitIds || typeof store.deletedHabitIds !== 'object') store.deletedHabitIds = {};
+    store.deletedHabitIds[habitId] = Date.now();
+  }
+
+  function recordDeletedCountdown(store, cdId) {
+    if (!store || !cdId) return;
+    if (!store.deletedCountdownIds || typeof store.deletedCountdownIds !== 'object') store.deletedCountdownIds = {};
+    store.deletedCountdownIds[cdId] = Date.now();
   }
 
   function load() {
@@ -532,8 +678,16 @@
     load: load,
     save: save,
     getYesterdayUnfinished: getYesterdayUnfinished,
+    defaultHabits: defaultHabits,
+    defaultCountdowns: defaultCountdowns,
+    isHabitDone: isHabitDone,
+    toggleHabitCheck: toggleHabitCheck,
+    computeHabitStreak: computeHabitStreak,
+    computeCountdownStatus: computeCountdownStatus,
     mergeStores: mergeStores,
     recordDeletedTask: recordDeletedTask,
+    recordDeletedHabit: recordDeletedHabit,
+    recordDeletedCountdown: recordDeletedCountdown,
     exportJSON: exportJSON,
     parseImportJSON: parseImportJSON
   };

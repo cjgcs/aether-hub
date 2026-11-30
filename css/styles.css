@@ -4337,6 +4337,271 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   .todo-head-right { flex-wrap: wrap; gap: 6px; }
 }
 
+/* ==========================================================================
+   PANEL 03: Daily Habits Check-In & Important Countdowns (.panel-hc)
+   ========================================================================== */
+
+.panel-hc {
+  flex: 0 0 auto;
+  max-height: 46%;
+}
+
+.hc-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hc-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
+  gap: 12px;
+  padding: 11px 14px 13px;
+  overflow: hidden;
+}
+
+.hc-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hc-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hc-col-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.hc-col-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.habit-list,
+.countdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Habit Item Row */
+.habit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: var(--bg-panel-tint);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.habit-row:hover {
+  border-color: rgba(52, 168, 83, 0.45);
+  background: var(--bg-panel);
+}
+.habit-row.done {
+  background: var(--g-green-soft);
+  border-color: rgba(52, 168, 83, 0.35);
+}
+
+.hb-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: transparent;
+  background: var(--bg-panel);
+  transition: all 0.15s ease;
+}
+.habit-row.done .hb-check {
+  border-color: #34a853;
+  background: #34a853;
+  color: #fff;
+}
+.hb-check svg { width: 12px; height: 12px; }
+
+.hb-ico { font-size: 15px; line-height: 1; flex-shrink: 0; }
+.hb-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.habit-row.done .hb-name { color: var(--g-green-text); }
+
+.hb-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.hb-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.hb-dot.hit { background: #34a853; border-color: #34a853; }
+.hb-dot.hit.c-blue   { background: #4285f4; border-color: #4285f4; }
+.hb-dot.hit.c-yellow { background: #f9ab00; border-color: #f9ab00; }
+.hb-dot.hit.c-purple { background: #9334e6; border-color: #9334e6; }
+.hb-dot.hit.c-red    { background: #ea4335; border-color: #ea4335; }
+.hb-dot.cur { box-shadow: 0 0 0 1.5px rgba(66, 133, 244, 0.4); }
+
+.hb-streak {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hb-streak.hot {
+  background: var(--g-yellow-soft);
+  color: var(--g-yellow-text);
+}
+
+.hc-del-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.45;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+.hc-del-btn:hover { opacity: 1; background: var(--g-red-soft); color: var(--g-red-text); }
+
+/* Countdown Item Card */
+.cd-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--bg-panel-tint);
+  border: 1px solid var(--border-subtle);
+  border-left: 3.5px solid var(--g-yellow);
+  transition: all 0.15s ease;
+}
+.cd-card.c-blue   { border-left-color: #4285f4; }
+.cd-card.c-red    { border-left-color: #ea4335; }
+.cd-card.c-green  { border-left-color: #34a853; }
+.cd-card.c-purple { border-left-color: #9334e6; }
+.cd-card.c-yellow { border-left-color: #f9ab00; }
+.cd-card.is-today { background: var(--g-yellow-soft); border-color: rgba(249, 171, 0, 0.45); }
+
+.cd-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cd-ico { font-size: 15px; line-height: 1; flex-shrink: 0; }
+.cd-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cd-repeat {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.cd-bottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cd-date { font-size: 10.5px; color: var(--text-muted); }
+.cd-days {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--g-blue-text);
+  white-space: nowrap;
+}
+.cd-days em { font-style: normal; font-size: 18px; margin: 0 2px; }
+.cd-card.c-red .cd-days    { color: var(--g-red-text); }
+.cd-card.c-green .cd-days  { color: var(--g-green-text); }
+.cd-card.c-yellow .cd-days { color: var(--g-yellow-text); }
+.cd-card.c-purple .cd-days { color: var(--g-purple-text); }
+.cd-card.is-past .cd-days  { color: var(--text-secondary); font-size: 12px; }
+.cd-card.is-past .cd-days em { font-size: 14px; }
+
+/* Emoji Quick Picker inside Modals */
+.hc-emoji-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hc-emoji-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--bg-panel-tint);
+  border: 1px solid var(--border-subtle);
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.14s ease;
+}
+.hc-emoji-btn:hover {
+  border-color: var(--g-blue);
+  background: var(--g-blue-soft);
+  transform: scale(1.08);
+}
+
+@media (max-width: 980px) {
+  .panel-hc { max-height: none; }
+  .hc-split { grid-template-columns: 1fr; overflow: visible; }
+}
+
 @media (max-width: 860px) {
   .sync-dirty-bar {
     left: 12px;

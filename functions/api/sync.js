@@ -134,6 +134,20 @@ function mergeDay(incomingDay, existingDay, deletedTaskIds, incomingNewer) {
   const tasks = mergeById(incomingDay.tasks || [], existingDay.tasks || [], deletedTaskIds);
   const sessions = mergeById(incomingDay.sessions || [], existingDay.sessions || [], null);
 
+  const ih = incomingDay.habitChecks || {};
+  const eh = existingDay.habitChecks || {};
+  const habitChecks = {};
+  const hbKeys = new Set([...Object.keys(eh), ...Object.keys(ih)]);
+  for (const k of hbKeys) {
+    const a = ih[k], b = eh[k];
+    if (a && !b) habitChecks[k] = { ...a };
+    else if (!a && b) habitChecks[k] = { ...b };
+    else if (a && b) {
+      const at = Number(a.updatedAt) || 0, bt = Number(b.updatedAt) || 0;
+      habitChecks[k] = { ...(at >= bt ? a : b) };
+    }
+  }
+
   const im = incomingDay.meals || {};
   const em = existingDay.meals || {};
   const meals = {};
@@ -170,6 +184,7 @@ function mergeDay(incomingDay, existingDay, deletedTaskIds, incomingNewer) {
     tasks,
     lockedTaskId,
     sessions,
+    habitChecks,
     meals,
     reflection,
     rolloverDismissed: Boolean(incomingDay.rolloverDismissed || existingDay.rolloverDismissed)
@@ -189,6 +204,8 @@ export function mergeCloudStores(incoming, existing) {
   const incomingNewer = inTs >= exTs;
 
   const deletedTaskIds = mergeTombstones(incoming.deletedTaskIds, existing.deletedTaskIds);
+  const deletedHabitIds = mergeTombstones(incoming.deletedHabitIds, existing.deletedHabitIds);
+  const deletedCountdownIds = mergeTombstones(incoming.deletedCountdownIds, existing.deletedCountdownIds);
   const deletedDishIds = mergeTombstones(incoming.deletedDishIds, existing.deletedDishIds);
   const deletedNewsIds = mergeTombstones(incoming.deletedNewsIds, existing.deletedNewsIds);
   const deletedEventIds = mergeTombstones(incoming.deletedEventIds, existing.deletedEventIds);
@@ -215,11 +232,15 @@ export function mergeCloudStores(incoming, existing) {
     updatedAt: Math.max(inTs, exTs, Date.now()),
     settingsUpdatedAt: Math.max(inSetTs, exSetTs),
     deletedTaskIds,
+    deletedHabitIds,
+    deletedCountdownIds,
     deletedDishIds,
     deletedNewsIds,
     deletedEventIds,
     settings,
     days,
+    habits: mergeById(incoming.habits || [], existing.habits || [], deletedHabitIds),
+    countdowns: mergeById(incoming.countdowns || [], existing.countdowns || [], deletedCountdownIds),
     news: mergeById(incoming.news || [], existing.news || [], deletedNewsIds),
     worldEvents: mergeById(incoming.worldEvents || [], existing.worldEvents || [], deletedEventIds),
     food: {
