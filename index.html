@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130e">
+  <link rel="stylesheet" href="css/styles.css?v=20261130f">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -177,10 +177,10 @@
                 <div class="wx-city-results" id="wx-city-results"></div>
               </div>
 
-              <!-- 24-Hour Smooth Temperature Curve -->
+              <!-- 24-Hour Rolling Temperature Curve (Now -> +24h) -->
               <div class="wx-section">
                 <div class="wx-sec-head">
-                  <span class="wx-sec-title">今日 24 小时温度曲线</span>
+                  <span class="wx-sec-title" id="wx-pop-24h-title">未来 24 小时温度趋势</span>
                   <span class="wx-hour-readout mono" id="wx-hour-readout">悬停曲线查看逐时详情</span>
                 </div>
                 <div class="wx-chart-wrap" id="wx-hourly-chart"></div>
@@ -1079,11 +1079,11 @@
         <div class="wx-page-grid">
           <!-- Left Column: 24h Curve + 8-Day Forecast -->
           <div class="wx-page-col-left">
-            <section class="panel accent-blue" aria-label="今日 24 小时温度曲线">
+            <section class="panel accent-blue" aria-label="未来 24 小时温度趋势">
               <div class="panel-header">
                 <div class="panel-title-group">
-                  <span class="panel-badge badge-blue mono">24H CURVE</span>
-                  <h2>今日 24 小时逐时天气曲线</h2>
+                  <span class="panel-badge badge-blue mono">NEXT 24H</span>
+                  <h2 id="wx-page-24h-title">未来 24 小时逐时天气趋势</h2>
                 </div>
                 <span class="wx-hour-readout mono" id="wx-page-hour-readout">悬停曲线查看逐时温度、风速与紫外线</span>
               </div>
@@ -1616,17 +1616,17 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130e"></script>
-  <script defer src="js/world.js?v=20261130e"></script>
-  <script defer src="js/news.js?v=20261130e"></script>
-  <script defer src="js/food.js?v=20261130e"></script>
-  <script defer src="js/rates.js?v=20261130e"></script>
-  <script defer src="js/weather.js?v=20261130e"></script>
-  <script defer src="js/storage.js?v=20261130e"></script>
-  <script defer src="js/sync.js?v=20261130e"></script>
-  <script defer src="js/reminder.js?v=20261130e"></script>
-  <script defer src="js/audio.js?v=20261130e"></script>
-  <script defer src="js/markdown.js?v=20261130e"></script>
-  <script defer src="js/app.js?v=20261130e"></script>
+  <script defer src="js/almanac.js?v=20261130f"></script>
+  <script defer src="js/world.js?v=20261130f"></script>
+  <script defer src="js/news.js?v=20261130f"></script>
+  <script defer src="js/food.js?v=20261130f"></script>
+  <script defer src="js/rates.js?v=20261130f"></script>
+  <script defer src="js/weather.js?v=20261130f"></script>
+  <script defer src="js/storage.js?v=20261130f"></script>
+  <script defer src="js/sync.js?v=20261130f"></script>
+  <script defer src="js/reminder.js?v=20261130f"></script>
+  <script defer src="js/audio.js?v=20261130f"></script>
+  <script defer src="js/markdown.js?v=20261130f"></script>
+  <script defer src="js/app.js?v=20261130f"></script>
 </body>
 </html>

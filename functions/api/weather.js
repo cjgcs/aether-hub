@@ -260,37 +260,37 @@ function normalizeOpenMeteo(data, location) {
   const hWinds = Array.isArray(hourlyRaw.wind_speed_10m) ? hourlyRaw.wind_speed_10m : [];
 
   const todayStr = (cur.time && String(cur.time).slice(0, 10)) || (dailyRaw.time && dailyRaw.time[0]) || '';
-  const hourly = [];
-  for (let i = 0; i < hTimes.length; i++) {
-    const t = String(hTimes[i] || '');
-    if (todayStr && t.startsWith(todayStr)) {
-      const hh = Number(t.slice(11, 13)) || 0;
-      hourly.push({
-        hour: hh,
-        time: pad2(hh) + ':00',
-        temp: Number(hTemps[i]),
-        code: Number(hCodes[i]) || 0,
-        precipProb: Number(hPrecs[i]) || 0,
-        uv: Math.round((Number(hUvs[i]) || 0) * 10) / 10,
-        windSpeed: Math.round(Number(hWinds[i]) || 0)
-      });
+  const curHourPrefix = cur.time && String(cur.time).length >= 13 ? String(cur.time).slice(0, 13) : '';
+  let startIdx = 0;
+  if (curHourPrefix) {
+    const exact = hTimes.findIndex((t) => String(t).startsWith(curHourPrefix));
+    if (exact >= 0) startIdx = exact;
+    else {
+      const nextIdx = hTimes.findIndex((t) => String(t) >= curHourPrefix);
+      if (nextIdx >= 0) startIdx = nextIdx;
     }
   }
-  if (hourly.length < 24 && hTimes.length >= 24) {
-    hourly.length = 0;
-    for (let i = 0; i < 24; i++) {
-      const t = String(hTimes[i] || '');
-      const hh = Number(t.slice(11, 13)) || i;
-      hourly.push({
-        hour: hh,
-        time: pad2(hh) + ':00',
-        temp: Number(hTemps[i]),
-        code: Number(hCodes[i]) || 0,
-        precipProb: Number(hPrecs[i]) || 0,
-        uv: Math.round((Number(hUvs[i]) || 0) * 10) / 10,
-        windSpeed: Math.round(Number(hWinds[i]) || 0)
-      });
-    }
+
+  // Rolling 24-hour window from real-time current hour -> +24h tomorrow same hour (25 points inclusive)
+  const hourly = [];
+  const endIdx = Math.min(hTimes.length, startIdx + 25);
+  for (let i = startIdx; i < endIdx; i++) {
+    const t = String(hTimes[i] || '');
+    const datePart = t.slice(0, 10);
+    const hh = Number(t.slice(11, 13)) || 0;
+    const step = i - startIdx;
+    hourly.push({
+      hour: hh,
+      date: datePart,
+      isTomorrow: Boolean(todayStr && datePart && datePart !== todayStr),
+      offset: step,
+      time: pad2(hh) + ':00',
+      temp: Number(hTemps[i]),
+      code: Number(hCodes[i]) || 0,
+      precipProb: Number(hPrecs[i]) || 0,
+      uv: Math.round((Number(hUvs[i]) || 0) * 10) / 10,
+      windSpeed: Math.round(Number(hWinds[i]) || 0)
+    });
   }
 
   const dTimes = Array.isArray(dailyRaw.time) ? dailyRaw.time : [];
@@ -417,6 +417,7 @@ function normalizeMetNo(raw, location) {
       ? Math.round(Number(inst.ultraviolet_index_clear_sky) * (1 - cloudCover * 0.004) * 10) / 10
       : Math.round(solarFactor * latFactor * 7.5 * (1 - cloudCover * 0.005) * 10) / 10;
     return {
+      ms: locT.ms,
       date: locT.date,
       hour: locT.hour,
       temp: Number(inst.air_temperature),
@@ -431,20 +432,25 @@ function normalizeMetNo(raw, location) {
     };
   }).filter((p) => Number.isFinite(p.temp));
 
-  const first = parsed[0];
+  // Align start index to current local hour (avoid showing 1 hour in the past from MET Norway series)
+  const nowLocalHourMs = Math.floor((Date.now() + tzOffsetH * 3600000) / 3600000) * 3600000;
+  let startIdx = parsed.findIndex((p) => p.ms >= nowLocalHourMs);
+  if (startIdx < 0) startIdx = 0;
+
+  const first = parsed[startIdx];
   const todayStr = first.date;
 
-  const byHour = {};
-  parsed.forEach((p) => { if (p.date === todayStr && byHour[p.hour] === undefined) byHour[p.hour] = p; });
-  const nextDayByHour = {};
-  parsed.forEach((p) => { if (p.date !== todayStr && nextDayByHour[p.hour] === undefined) nextDayByHour[p.hour] = p; });
-
+  // Rolling 24-hour window from real-time current hour -> +24h (25 hourly points inclusive)
   const hourly = [];
-  for (let h = 0; h < 24; h++) {
-    const src = byHour[h] || nextDayByHour[h] || first;
+  const endIdx = Math.min(parsed.length, startIdx + 25);
+  for (let i = startIdx; i < endIdx; i++) {
+    const src = parsed[i];
     hourly.push({
-      hour: h,
-      time: pad2(h) + ':00',
+      hour: src.hour,
+      date: src.date,
+      isTomorrow: src.date !== todayStr,
+      offset: i - startIdx,
+      time: pad2(src.hour) + ':00',
       temp: Math.round(src.temp * 10) / 10,
       code: src.code,
       precipProb: src.precipProb,

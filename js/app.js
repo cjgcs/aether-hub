@@ -156,6 +156,7 @@
     dom.wxCityInput = $('wx-city-input');
     dom.btnWxAutoLoc = $('btn-wx-auto-loc');
     dom.wxCityResults = $('wx-city-results');
+    dom.wxPop24hTitle = $('wx-pop-24h-title');
     dom.wxHourReadout = $('wx-hour-readout');
     dom.wxHourlyChart = $('wx-hourly-chart');
     dom.wxWeekRangeBadge = $('wx-week-range-badge');
@@ -177,6 +178,7 @@
     dom.btnWxPageAuto = $('btn-wx-page-auto');
     dom.btnWxPageRefresh = $('btn-wx-page-refresh');
     dom.wxPageCityResults = $('wx-page-city-results');
+    dom.wxPage24hTitle = $('wx-page-24h-title');
     dom.wxPageHourReadout = $('wx-page-hour-readout');
     dom.wxPageHourlyChart = $('wx-page-hourly-chart');
     dom.wxPageWeekBadge = $('wx-page-week-badge');
@@ -2181,11 +2183,12 @@
     container.querySelectorAll('.wx-hit').forEach(function (rect) {
       rect.addEventListener('mouseenter', function () {
         var rProb = Number(rect.dataset.wxRain) || 0;
+        var dayTag = rect.dataset.wxDay ? (rect.dataset.wxDay + ' ') : '';
         var extra = detailed
           ? (' · 风 ' + (rect.dataset.wxWind || 0) + 'km/h · UV ' + (rect.dataset.wxUv || 0))
           : '';
         readoutEl.textContent =
-          rect.dataset.wxIcon + ' ' + rect.dataset.wxTime + ' · ' + rect.dataset.wxTemp + '°C · ' + rect.dataset.wxLabel +
+          rect.dataset.wxIcon + ' ' + dayTag + rect.dataset.wxTime + ' · ' + rect.dataset.wxTemp + '°C · ' + rect.dataset.wxLabel +
           (rProb >= 10 ? (' · 降水 ' + rProb + '%') : '') + extra;
         if (hoverDot) {
           hoverDot.setAttribute('cx', rect.dataset.wxCx);
@@ -2201,6 +2204,27 @@
         if (hoverDot) hoverDot.classList.add('hidden');
       });
     }
+  }
+
+  function format24hSpanLabel(hourly) {
+    if (!Array.isArray(hourly) || hourly.length < 2) return '未来 24 小时';
+    var startT = hourly[0].time || '00:00';
+    var endItem = hourly[hourly.length - 1];
+    var endT = endItem.time || startT;
+    return startT + ' → 明日 ' + endT;
+  }
+
+  function getRolling24hMinMax(hourly, fallbackToday) {
+    if (Array.isArray(hourly) && hourly.length >= 2) {
+      var temps = hourly.map(function (h) { return Number(h.temp); }).filter(function (n) { return !isNaN(n); });
+      if (temps.length) {
+        return { low: Math.min.apply(null, temps), high: Math.max.apply(null, temps) };
+      }
+    }
+    return {
+      low: fallbackToday ? Number(fallbackToday.low) : 0,
+      high: fallbackToday ? Number(fallbackToday.high) : 0
+    };
   }
 
   function renderDailyListInto(listEl, daily) {
@@ -2247,10 +2271,11 @@
     var wCur = Weather.decodeWmo(cur.code, cur.isDay);
 
     var tempRound = Math.round(cur.temp);
-    var loRound = Math.round(today.low);
-    var hiRound = Math.round(today.high);
+    var range24 = getRolling24hMinMax(data.hourly, today);
+    var loRound = Math.round(range24.low);
+    var hiRound = Math.round(range24.high);
 
-    // 1. Cover Hero Compact Pill
+    // 1. Cover Hero Compact Pill (Real-Time + Next 24h Low~High)
     dom.wxPillIcon.textContent = wCur.icon;
     dom.wxPillCity.textContent = loc.name || '当前城市';
     dom.wxPillTemp.textContent = tempRound + '°';
@@ -2272,25 +2297,25 @@
 
     dom.wxPopTemp.textContent = tempRound + '°';
     dom.wxPopDesc.textContent = wCur.label;
-    dom.wxPopHilo.textContent = '低 ' + loRound + '° · 高 ' + hiRound + '°';
+    dom.wxPopHilo.textContent = '24h 低 ' + loRound + '° · 高 ' + hiRound + '°';
     dom.wxMetricFeels.textContent = Math.round(cur.feelsLike) + '°';
     dom.wxMetricHum.textContent = (cur.humidity || 0) + '%';
     var windInfo = Weather.describeWind(cur.windSpeed, cur.windDir);
     dom.wxMetricWind.textContent = windInfo.dirName + ' ' + windInfo.speedKmh + ' km/h';
 
-    // 3. Today 24-Hour Smooth SVG Temperature Curve
-    var nowHour = new Date().getHours();
-    if (cur.time && String(cur.time).length >= 13) {
-      var parsedH = Number(String(cur.time).slice(11, 13));
-      if (!isNaN(parsedH)) nowHour = parsedH;
-    }
-    var curHourObj = (data.hourly || []).find(function (h) { return h.hour === nowHour; });
+    // 3. Rolling Next 24-Hour Smooth SVG Temperature Curve (Now -> Tomorrow same hour)
+    var hourlyArr = data.hourly || [];
+    var nowHour = hourlyArr[0] ? hourlyArr[0].hour : new Date().getHours();
+    var spanLabel = format24hSpanLabel(hourlyArr);
+    if (dom.wxPop24hTitle) dom.wxPop24hTitle.textContent = '未来 24 小时趋势 (' + spanLabel + ')';
+
+    var curHourObj = hourlyArr[0];
     var defaultReadout = curHourObj
-      ? ('当前 ' + curHourObj.time + ' · ' + Math.round(curHourObj.temp) + '°C · ' + wCur.label + (curHourObj.precipProb >= 15 ? (' · 降水 ' + Math.round(curHourObj.precipProb) + '%') : ''))
-      : ('当前 ' + tempRound + '°C · ' + wCur.label);
+      ? ('现在 ' + curHourObj.time + ' · ' + Math.round(curHourObj.temp) + '°C · ' + wCur.label + (curHourObj.precipProb >= 15 ? (' · 降水 ' + Math.round(curHourObj.precipProb) + '%') : ''))
+      : ('现在 ' + tempRound + '°C · ' + wCur.label);
     dom.wxHourReadout.textContent = defaultReadout;
     dom.wxHourReadout.dataset.defaultText = defaultReadout;
-    dom.wxHourlyChart.innerHTML = Weather.buildHourlyChartSvg(data.hourly || [], nowHour, 'pop');
+    dom.wxHourlyChart.innerHTML = Weather.buildHourlyChartSvg(hourlyArr, nowHour, 'pop');
     bindHourlyChartHover(dom.wxHourlyChart, dom.wxHourReadout, defaultReadout, false);
 
     // 4. Weekly Summary & 7-Day Forecast List
@@ -2325,9 +2350,10 @@
     } else {
       dom.wxPageUpdated.textContent = data.updatedAt ? '最近缓存' : '参考数据';
     }
+    var range24 = getRolling24hMinMax(data.hourly, today);
     dom.wxPageTemp.textContent = Math.round(cur.temp) + '°';
     dom.wxPageDesc.textContent = wCur.label;
-    dom.wxPageHilo.textContent = '低 ' + Math.round(today.low) + '° · 高 ' + Math.round(today.high) + '°';
+    dom.wxPageHilo.textContent = '未来24h 低 ' + Math.round(range24.low) + '° · 高 ' + Math.round(range24.high) + '°';
     dom.wxPageFeels.textContent = Math.round(cur.feelsLike) + '°';
     dom.wxPageHum.textContent = (cur.humidity || 0) + '%';
     dom.wxPageRain.textContent = Math.round(today.precipProb || 0) + '%';
@@ -2337,19 +2363,18 @@
       renderWeatherCityOptionsInto(dom.wxPageCityResults, Weather.HOT_CITIES.slice(0, 8));
     }
 
-    // 24h Curve
-    var nowHour = new Date().getHours();
-    if (cur.time && String(cur.time).length >= 13) {
-      var parsedH = Number(String(cur.time).slice(11, 13));
-      if (!isNaN(parsedH)) nowHour = parsedH;
-    }
-    var curHourObj = (data.hourly || []).find(function (h) { return h.hour === nowHour; });
+    // Rolling Next 24h Curve (Now -> Tomorrow same hour)
+    var hourlyArr = data.hourly || [];
+    var nowHour = hourlyArr[0] ? hourlyArr[0].hour : new Date().getHours();
+    var spanLabel = format24hSpanLabel(hourlyArr);
+    if (dom.wxPage24hTitle) dom.wxPage24hTitle.textContent = '未来 24 小时逐时趋势 (' + spanLabel + ')';
+    var curHourObj = hourlyArr[0];
     var defaultReadout = curHourObj
-      ? ('当前 ' + curHourObj.time + ' · ' + Math.round(curHourObj.temp) + '°C · ' + wCur.label + ' · 风 ' + (curHourObj.windSpeed || cur.windSpeed || 0) + 'km/h · UV ' + (curHourObj.uv || 0))
-      : ('当前 ' + Math.round(cur.temp) + '°C · ' + wCur.label);
+      ? ('现在 ' + curHourObj.time + ' · ' + Math.round(curHourObj.temp) + '°C · ' + wCur.label + ' · 风 ' + (curHourObj.windSpeed || cur.windSpeed || 0) + 'km/h · UV ' + (curHourObj.uv || 0))
+      : ('现在 ' + Math.round(cur.temp) + '°C · ' + wCur.label);
     dom.wxPageHourReadout.textContent = defaultReadout;
     dom.wxPageHourReadout.dataset.defaultText = defaultReadout;
-    dom.wxPageHourlyChart.innerHTML = Weather.buildHourlyChartSvg(data.hourly || [], nowHour, 'page');
+    dom.wxPageHourlyChart.innerHTML = Weather.buildHourlyChartSvg(hourlyArr, nowHour, 'page');
     bindHourlyChartHover(dom.wxPageHourlyChart, dom.wxPageHourReadout, defaultReadout, true);
 
     // 7-Day Forecast & Weekly Summary

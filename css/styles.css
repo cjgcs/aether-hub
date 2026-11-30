@@ -3816,6 +3816,8 @@ html[data-rates-color="intl"] .rt-chg.down { background: var(--g-red-soft); colo
 }
 .wx-grid-line { stroke: var(--border-subtle); stroke-width: 1; stroke-dasharray: 3 4; }
 .wx-now-line  { stroke: var(--g-blue); stroke-width: 1.2; stroke-dasharray: 3 3; opacity: 0.7; }
+.wx-midnight-line { stroke: var(--g-yellow); stroke-width: 1.1; stroke-dasharray: 3 3; opacity: 0.75; }
+.wx-midnight-lbl  { font-size: 9.5px; font-weight: 800; fill: var(--g-yellow-text); }
 .wx-now-ring  { fill: rgba(66, 133, 244, 0.22); }
 .wx-now-dot   { fill: var(--g-blue); stroke: var(--bg-panel); stroke-width: 1.5; }
 .wx-ext-hi    { fill: #ea4335; stroke: var(--bg-panel); stroke-width: 1.4; }

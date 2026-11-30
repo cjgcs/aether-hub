@@ -10,7 +10,7 @@
 
   window.Aether = window.Aether || {};
 
-  var CACHE_KEY = 'aether_weather_cache_v2';
+  var CACHE_KEY = 'aether_weather_cache_v3';
   var WEEKDAYS_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
   var HOT_CITIES = [
@@ -257,10 +257,27 @@
     var baseDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
     var toKey = function (d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
     var curve = [10, 9.6, 9.2, 8.9, 8.8, 9.1, 9.8, 11.0, 12.6, 14.3, 15.8, 17.0, 17.8, 18.2, 18.0, 17.3, 16.2, 15.0, 13.8, 12.9, 12.2, 11.6, 11.0, 10.5];
-    var hourly = curve.map(function (t, h) {
-      var uv = (h >= 8 && h <= 16) ? Math.round(Math.sin(((h - 7) / 10) * Math.PI) * 5 * 10) / 10 : 0;
-      return { hour: h, time: pad2(h) + ':00', temp: t, code: (h >= 12 && h <= 16) ? 1 : 2, precipProb: 10, uv: uv, windSpeed: 12 };
-    });
+    var curH = now.getHours();
+    var todayKeyStr = toKey(now);
+    var tomorrowKeyStr = toKey(new Date(baseDate.getTime() + 86400000));
+    var hourly = [];
+    for (var step = 0; step <= 24; step++) {
+      var hh = (curH + step) % 24;
+      var isTom = (curH + step) >= 24;
+      var uv = (hh >= 8 && hh <= 16) ? Math.round(Math.sin(((hh - 7) / 10) * Math.PI) * 5 * 10) / 10 : 0;
+      hourly.push({
+        hour: hh,
+        date: isTom ? tomorrowKeyStr : todayKeyStr,
+        isTomorrow: isTom,
+        offset: step,
+        time: pad2(hh) + ':00',
+        temp: curve[hh],
+        code: (hh >= 12 && hh <= 16) ? 1 : 2,
+        precipProb: 10,
+        uv: uv,
+        windSpeed: 12
+      });
+    }
     var dailyOffsets = [
       { high: 18, low: 9, code: 1, precipProb: 10, windMax: 15, windDir: 315, uvMax: 4.8, sunrise: '06:34', sunset: '16:53' },
       { high: 19, low: 10, code: 0, precipProb: 5, windMax: 12, windDir: 290, uvMax: 5.2, sunrise: '06:35', sunset: '16:53' },
@@ -275,7 +292,6 @@
       var d = new Date(baseDate.getTime() + idx * 86400000);
       return Object.assign({ date: toKey(d) }, row);
     });
-    var curH = now.getHours();
     return {
       ok: true,
       live: false,
@@ -290,7 +306,7 @@
         windDir: 315,
         pressure: 1018,
         cloudCover: 35,
-        uvIndex: hourly[curH] ? hourly[curH].uv : 2,
+        uvIndex: hourly[0] ? hourly[0].uv : 2,
         code: 1,
         isDay: (curH >= 6 && curH < 18) ? 1 : 0,
         time: toKey(now) + 'T' + pad2(curH) + ':' + pad2(now.getMinutes())
@@ -336,21 +352,35 @@
     var h = raw.hourly || {};
     var d = raw.daily || {};
     var todayStr = (cur.time && String(cur.time).slice(0, 10)) || (d.time && d.time[0]) || '';
-    var hourly = [];
-    for (var i = 0; i < (h.time || []).length; i++) {
-      var t = String(h.time[i] || '');
-      if (todayStr && t.startsWith(todayStr)) {
-        var hh = Number(t.slice(11, 13)) || 0;
-        hourly.push({
-          hour: hh,
-          time: pad2(hh) + ':00',
-          temp: Number(h.temperature_2m[i]),
-          code: Number(h.weather_code[i]) || 0,
-          precipProb: Number(h.precipitation_probability[i]) || 0,
-          uv: Math.round((Number((h.uv_index || [])[i]) || 0) * 10) / 10,
-          windSpeed: Math.round(Number((h.wind_speed_10m || [])[i]) || 0)
-        });
+    var curPrefix = (cur.time && String(cur.time).length >= 13) ? String(cur.time).slice(0, 13) : '';
+    var hTimes = h.time || [];
+    var startIdx = 0;
+    if (curPrefix) {
+      var exactIdx = hTimes.findIndex(function (x) { return String(x).indexOf(curPrefix) === 0; });
+      if (exactIdx >= 0) startIdx = exactIdx;
+      else {
+        var nextIdx = hTimes.findIndex(function (x) { return String(x) >= curPrefix; });
+        if (nextIdx >= 0) startIdx = nextIdx;
       }
+    }
+    var hourly = [];
+    var endIdx = Math.min(hTimes.length, startIdx + 25);
+    for (var i = startIdx; i < endIdx; i++) {
+      var t = String(hTimes[i] || '');
+      var datePart = t.slice(0, 10);
+      var hh = Number(t.slice(11, 13)) || 0;
+      hourly.push({
+        hour: hh,
+        date: datePart,
+        isTomorrow: Boolean(todayStr && datePart && datePart !== todayStr),
+        offset: i - startIdx,
+        time: pad2(hh) + ':00',
+        temp: Number(h.temperature_2m[i]),
+        code: Number(h.weather_code[i]) || 0,
+        precipProb: Number(h.precipitation_probability[i]) || 0,
+        uv: Math.round((Number((h.uv_index || [])[i]) || 0) * 10) / 10,
+        windSpeed: Math.round(Number((h.wind_speed_10m || [])[i]) || 0)
+      });
     }
     var daily = (d.time || []).map(function (date, idx) {
       return {
@@ -535,8 +565,8 @@
     if (!Array.isArray(hourly) || hourly.length < 2) return '';
     var suf = gradSuffix || 'pop';
 
-    var W = 540, H = 166;
-    var padL = 24, padR = 24, padT = 30, padB = 46;
+    var W = 540, H = 168;
+    var padL = 26, padR = 26, padT = 30, padB = 48;
     var plotW = W - padL - padR;
     var plotH = H - padT - padB;
 
@@ -553,7 +583,19 @@
     var pts = hourly.map(function (p, i) {
       var x = padL + (i / (hourly.length - 1)) * plotW;
       var y = padT + (1 - (p.temp - minT) / span) * plotH;
-      return { x: x, y: y, h: p.hour, time: p.time, temp: p.temp, code: p.code, precipProb: p.precipProb, uv: p.uv || 0, windSpeed: p.windSpeed || 0 };
+      return {
+        idx: i,
+        x: x,
+        y: y,
+        h: p.hour,
+        isTomorrow: Boolean(p.isTomorrow),
+        time: p.time,
+        temp: p.temp,
+        code: p.code,
+        precipProb: p.precipProb,
+        uv: p.uv || 0,
+        windSpeed: p.windSpeed || 0
+      };
     });
 
     var lineD = 'M ' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
@@ -578,11 +620,21 @@
       '<line class="wx-grid-line" x1="' + padL + '" y1="' + midY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + midY.toFixed(1) + '" />' +
       '<line class="wx-grid-line" x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" />';
 
-    var nowPt = pts.find(function (p) { return p.h === currentHour; }) || pts[0];
+    // Highlight start ("现在") at index 0
+    var nowPt = pts[0];
     var nowGuide =
       '<line class="wx-now-line" x1="' + nowPt.x.toFixed(1) + '" y1="' + (padT - 6) + '" x2="' + nowPt.x.toFixed(1) + '" y2="' + baselineY + '" />' +
       '<circle class="wx-now-ring" cx="' + nowPt.x.toFixed(1) + '" cy="' + nowPt.y.toFixed(1) + '" r="7" />' +
       '<circle class="wx-now-dot" cx="' + nowPt.x.toFixed(1) + '" cy="' + nowPt.y.toFixed(1) + '" r="3.6" />';
+
+    // Draw subtle midnight ("明日") boundary divider when window crosses into tomorrow
+    var midnightGuide = '';
+    var midnightPt = pts.find(function (p) { return p.idx > 0 && p.idx < pts.length - 1 && p.h === 0 && p.isTomorrow; });
+    if (midnightPt) {
+      midnightGuide =
+        '<line class="wx-midnight-line" x1="' + midnightPt.x.toFixed(1) + '" y1="' + (padT - 8) + '" x2="' + midnightPt.x.toFixed(1) + '" y2="' + baselineY + '" />' +
+        '<text class="wx-midnight-lbl" x="' + (midnightPt.x + 4).toFixed(1) + '" y="' + (padT - 10) + '" text-anchor="start">明日 →</text>';
+    }
 
     var maxPt = pts[maxIdx];
     var minPt = pts[minIdx];
@@ -594,31 +646,40 @@
       '<circle class="wx-ext-lo" cx="' + minPt.x.toFixed(1) + '" cy="' + minPt.y.toFixed(1) + '" r="3.5" />' +
       '<text class="wx-ext-txt lo" x="' + minPt.x.toFixed(1) + '" y="' + loY.toFixed(1) + '" text-anchor="middle">低 ' + Math.round(minPt.temp) + '°</text>';
 
+    // Evenly spaced ticks every 3 hours from Now (idx 0) -> +24h (last idx)
     var ticks = '';
-    var tickHours = [0, 3, 6, 9, 12, 15, 18, 21, 23];
-    tickHours.forEach(function (hh) {
-      var pt = pts.find(function (p) { return p.h === hh; });
+    var lastIdx = pts.length - 1;
+    var tickIndices = [];
+    for (var ti = 0; ti <= lastIdx; ti += 3) tickIndices.push(ti);
+    if (tickIndices[tickIndices.length - 1] !== lastIdx) tickIndices.push(lastIdx);
+
+    tickIndices.forEach(function (idx) {
+      var pt = pts[idx];
       if (!pt) return;
-      var w = decodeWmo(pt.code, (hh >= 6 && hh < 18) ? 1 : 0);
+      var w = decodeWmo(pt.code, (pt.h >= 6 && pt.h < 18) ? 1 : 0);
+      var lbl = idx === 0
+        ? '现在'
+        : (idx === lastIdx ? ('明' + pad2(pt.h) + '时') : (pad2(pt.h) + '时'));
       var rainStr = pt.precipProb >= 20 ? ('<text class="wx-axis-rain" x="' + pt.x.toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle">💧' + Math.round(pt.precipProb) + '%</text>') : '';
       ticks +=
         '<text class="wx-axis-ico" x="' + pt.x.toFixed(1) + '" y="' + (baselineY + 15) + '" text-anchor="middle">' + w.icon + '</text>' +
-        '<text class="wx-axis-lbl' + (hh === currentHour ? ' now' : '') + '" x="' + pt.x.toFixed(1) + '" y="' + (baselineY + 29) + '" text-anchor="middle">' + pad2(hh) + '时</text>' +
+        '<text class="wx-axis-lbl' + (idx === 0 ? ' now' : '') + '" x="' + pt.x.toFixed(1) + '" y="' + (baselineY + 29) + '" text-anchor="middle">' + lbl + '</text>' +
         rainStr;
     });
 
     var stepW = plotW / (pts.length - 1);
     var hits = pts.map(function (p) {
       var w = decodeWmo(p.code, (p.h >= 6 && p.h < 18) ? 1 : 0);
+      var dayPrefix = p.idx === 0 ? '现在' : (p.isTomorrow ? '明天' : '今天');
       return '<rect class="wx-hit" x="' + (p.x - stepW / 2).toFixed(1) + '" y="0" width="' + stepW.toFixed(1) + '" height="' + H + '" ' +
-        'data-wx-hour="' + p.h + '" data-wx-time="' + p.time + '" data-wx-temp="' + p.temp.toFixed(1) + '" ' +
+        'data-wx-hour="' + p.h + '" data-wx-day="' + dayPrefix + '" data-wx-time="' + p.time + '" data-wx-temp="' + p.temp.toFixed(1) + '" ' +
         'data-wx-label="' + w.label + '" data-wx-icon="' + w.icon + '" data-wx-rain="' + Math.round(p.precipProb) + '" ' +
         'data-wx-wind="' + Math.round(p.windSpeed) + '" data-wx-uv="' + p.uv + '" ' +
         'data-wx-cx="' + p.x.toFixed(1) + '" data-wx-cy="' + p.y.toFixed(1) + '" />';
     }).join('');
 
     return (
-      '<svg class="wx-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="今日 24 小时温度变化曲线">' +
+      '<svg class="wx-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="未来 24 小时温度变化曲线">' +
         '<defs>' +
           '<linearGradient id="wxAreaGrad-' + suf + '" x1="0" y1="0" x2="0" y2="1">' +
             '<stop offset="0%" stop-color="#4285f4" stop-opacity="0.28"/>' +
@@ -631,6 +692,7 @@
           '</linearGradient>' +
         '</defs>' +
         guides +
+        midnightGuide +
         '<path class="wx-area" d="' + areaD + '" fill="url(#wxAreaGrad-' + suf + ')"/>' +
         '<path class="wx-line" d="' + lineD + '" fill="none" stroke="url(#wxLineGrad-' + suf + ')" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
         nowGuide +
