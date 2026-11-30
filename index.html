@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130g">
+  <link rel="stylesheet" href="css/styles.css?v=20261130h">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -1592,7 +1592,7 @@
     </div>
   </dialog>
 
-  <!-- Add Habit Modal -->
+  <!-- Add / Edit Habit Modal (With 5 Built-in Presets & Quantified Target/Step/Unit) -->
   <dialog class="cockpit-dialog" id="add-habit-dialog" aria-labelledby="add-habit-title">
     <form class="dialog-shell" id="form-add-habit">
       <div class="dialog-header">
@@ -1605,17 +1605,46 @@
         </button>
       </div>
       <div class="dialog-body">
-        <label class="cfg-input-group"><span>习惯名称 *</span><input type="text" id="hb-in-name" required maxlength="32" placeholder="例如：喝水 8 杯 / 跑步 30 分钟 / 背单词..."></label>
+        <input type="hidden" id="hb-in-id" value="">
+
+        <div class="hc-preset-block">
+          <span class="hc-preset-lbl">固定快捷习惯模板（点击一键填入，可自由修改数值）：</span>
+          <div class="hc-preset-grid" id="hb-preset-bar">
+            <button type="button" class="hc-preset-chip" data-hb-preset="water">💧 喝水 <small>2000ml / +250</small></button>
+            <button type="button" class="hc-preset-chip" data-hb-preset="walk">🚶 走路 <small>8000步 / +1000</small></button>
+            <button type="button" class="hc-preset-chip" data-hb-preset="breakfast">🥣 吃早饭 <small>1次 / +1</small></button>
+            <button type="button" class="hc-preset-chip" data-hb-preset="wake">🌅 早起 <small>1次 / +1</small></button>
+            <button type="button" class="hc-preset-chip" data-hb-preset="stretch">🧘 拉伸 <small>15分钟 / +5</small></button>
+          </div>
+        </div>
+
+        <label class="cfg-input-group"><span>习惯名称 *</span><input type="text" id="hb-in-name" required maxlength="32" placeholder="例如：喝水 / 走路 / 吃早饭 / 早起 / 拉伸..."></label>
+
+        <div class="cfg-grid-3">
+          <label class="cfg-input-group">
+            <span>每日达标值 *</span>
+            <input type="number" id="hb-in-target" required min="1" max="100000" step="any" value="2000">
+          </label>
+          <label class="cfg-input-group">
+            <span>每次点击增加 *</span>
+            <input type="number" id="hb-in-step" required min="1" max="100000" step="any" value="250">
+          </label>
+          <label class="cfg-input-group">
+            <span>计量单位</span>
+            <input type="text" id="hb-in-unit" maxlength="8" value="ml" placeholder="ml / 步 / 分钟 / 次">
+          </label>
+        </div>
+
         <div class="cfg-grid-2">
           <label class="cfg-input-group">
             <span>图标 Emoji</span>
-            <input type="text" id="hb-in-icon" maxlength="4" value="🎯" placeholder="💧">
+            <input type="text" id="hb-in-icon" maxlength="4" value="💧" placeholder="💧">
           </label>
           <label class="cfg-input-group">
             <span>主题色</span>
             <select id="hb-in-color">
-              <option value="green">翠绿</option>
               <option value="blue">湖蓝</option>
+              <option value="green">翠绿</option>
               <option value="yellow">暖金</option>
               <option value="purple">紫罗兰</option>
               <option value="red">珊瑚红</option>
@@ -1624,24 +1653,24 @@
         </div>
         <div class="hc-emoji-bar" id="hb-emoji-bar" aria-label="常用习惯图标">
           <button type="button" class="hc-emoji-btn" data-emoji="💧">💧</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🚶">🚶</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🥣">🥣</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🌅">🌅</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🧘">🧘</button>
           <button type="button" class="hc-emoji-btn" data-emoji="🏃">🏃</button>
           <button type="button" class="hc-emoji-btn" data-emoji="📖">📖</button>
           <button type="button" class="hc-emoji-btn" data-emoji="🌙">🌙</button>
-          <button type="button" class="hc-emoji-btn" data-emoji="🧘">🧘</button>
-          <button type="button" class="hc-emoji-btn" data-emoji="🥗">🥗</button>
-          <button type="button" class="hc-emoji-btn" data-emoji="✍️">✍️</button>
-          <button type="button" class="hc-emoji-btn" data-emoji="💊">💊</button>
           <button type="button" class="hc-emoji-btn" data-emoji="🎯">🎯</button>
         </div>
         <div class="cfg-inline-actions">
-          <button type="submit" class="btn-primary btn-sm">添加到打卡清单</button>
+          <button type="submit" class="btn-primary btn-sm" id="btn-hb-submit">保存到打卡清单</button>
           <button type="button" class="btn-secondary btn-sm" id="btn-cancel-add-habit">取消</button>
         </div>
       </div>
     </form>
   </dialog>
 
-  <!-- Add Countdown Modal -->
+  <!-- Add / Edit Countdown Modal (With Chinese Statutory Holidays Presets) -->
   <dialog class="cockpit-dialog" id="add-countdown-dialog" aria-labelledby="add-cd-title">
     <form class="dialog-shell" id="form-add-countdown">
       <div class="dialog-header">
@@ -1654,7 +1683,26 @@
         </button>
       </div>
       <div class="dialog-body">
-        <label class="cfg-input-group"><span>事件名称 *</span><input type="text" id="cd-in-title" required maxlength="32" placeholder="例如：发薪日 / 春节假期 / 生日 / 项目上线..."></label>
+        <input type="hidden" id="cd-in-id" value="">
+        <input type="hidden" id="cd-in-holkey" value="">
+
+        <div class="hc-preset-block">
+          <div class="hc-preset-head">
+            <span class="hc-preset-lbl">🇨🇳 国家法定节假日快捷填入：</span>
+            <button type="button" class="btn-blue-soft btn-xs" id="btn-cd-import-holidays">一键补齐全部 7 个法定假日</button>
+          </div>
+          <div class="hc-preset-grid" id="cd-holiday-bar">
+            <button type="button" class="hc-preset-chip" data-cd-hol="newyear">🎉 元旦</button>
+            <button type="button" class="hc-preset-chip" data-cd-hol="spring">🧧 春节</button>
+            <button type="button" class="hc-preset-chip" data-cd-hol="qingming">🌿 清明节</button>
+            <button type="button" class="hc-preset-chip" data-cd-hol="labor">🛠️ 劳动节</button>
+            <button type="button" class="hc-preset-chip" data-cd-hol="dragonboat">🫔 端午节</button>
+            <button type="button" class="hc-preset-chip" data-cd-hol="midautumn">🥮 中秋节</button>
+            <button type="button" class="hc-preset-chip" data-cd-hol="national">🇨🇳 国庆节</button>
+          </div>
+        </div>
+
+        <label class="cfg-input-group"><span>事件名称 *</span><input type="text" id="cd-in-title" required maxlength="32" placeholder="例如：发薪日 / 春节 / 生日 / 项目上线..."></label>
         <div class="cfg-grid-2">
           <label class="cfg-input-group"><span>目标日期 *</span><input type="date" id="cd-in-date" required></label>
           <label class="cfg-input-group">
@@ -1662,7 +1710,8 @@
             <select id="cd-in-repeat">
               <option value="none">单次目标日 / 纪念日</option>
               <option value="monthly">每月重复（如发薪日/还款）</option>
-              <option value="yearly">每年重复（如生日/节日）</option>
+              <option value="yearly">每年重复（如生日/固定节日）</option>
+              <option value="holiday">国家法定节假日（按历表自动滚算）</option>
             </select>
           </label>
         </div>
@@ -1682,16 +1731,16 @@
         <div class="hc-emoji-bar" id="cd-emoji-bar" aria-label="常用倒数日图标">
           <button type="button" class="hc-emoji-btn" data-emoji="💰">💰</button>
           <button type="button" class="hc-emoji-btn" data-emoji="🎉">🎉</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🧧">🧧</button>
           <button type="button" class="hc-emoji-btn" data-emoji="✈️">✈️</button>
           <button type="button" class="hc-emoji-btn" data-emoji="🎂">🎂</button>
           <button type="button" class="hc-emoji-btn" data-emoji="📝">📝</button>
           <button type="button" class="hc-emoji-btn" data-emoji="🏆">🏆</button>
           <button type="button" class="hc-emoji-btn" data-emoji="❤️">❤️</button>
-          <button type="button" class="hc-emoji-btn" data-emoji="🏠">🏠</button>
-          <button type="button" class="hc-emoji-btn" data-emoji="📅">📅</button>
+          <button type="button" class="hc-emoji-btn" data-emoji="🇨🇳">🇨🇳</button>
         </div>
         <div class="cfg-inline-actions">
-          <button type="submit" class="btn-primary btn-sm">添加到倒数日</button>
+          <button type="submit" class="btn-primary btn-sm" id="btn-cd-submit">保存到倒数日</button>
           <button type="button" class="btn-secondary btn-sm" id="btn-cancel-add-cd">取消</button>
         </div>
       </div>
@@ -1707,17 +1756,17 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130g"></script>
-  <script defer src="js/world.js?v=20261130g"></script>
-  <script defer src="js/news.js?v=20261130g"></script>
-  <script defer src="js/food.js?v=20261130g"></script>
-  <script defer src="js/rates.js?v=20261130g"></script>
-  <script defer src="js/weather.js?v=20261130g"></script>
-  <script defer src="js/storage.js?v=20261130g"></script>
-  <script defer src="js/sync.js?v=20261130g"></script>
-  <script defer src="js/reminder.js?v=20261130g"></script>
-  <script defer src="js/audio.js?v=20261130g"></script>
-  <script defer src="js/markdown.js?v=20261130g"></script>
-  <script defer src="js/app.js?v=20261130g"></script>
+  <script defer src="js/almanac.js?v=20261130h"></script>
+  <script defer src="js/world.js?v=20261130h"></script>
+  <script defer src="js/news.js?v=20261130h"></script>
+  <script defer src="js/food.js?v=20261130h"></script>
+  <script defer src="js/rates.js?v=20261130h"></script>
+  <script defer src="js/weather.js?v=20261130h"></script>
+  <script defer src="js/storage.js?v=20261130h"></script>
+  <script defer src="js/sync.js?v=20261130h"></script>
+  <script defer src="js/reminder.js?v=20261130h"></script>
+  <script defer src="js/audio.js?v=20261130h"></script>
+  <script defer src="js/markdown.js?v=20261130h"></script>
+  <script defer src="js/app.js?v=20261130h"></script>
 </body>
 </html>

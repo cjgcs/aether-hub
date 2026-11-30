@@ -4402,11 +4402,11 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   min-height: 0;
 }
 
-/* Habit Item Row */
+/* Habit Item Row (Quantified Step Increment + Progress Bar + Edit/Delete) */
 .habit-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: 7px 10px;
   border-radius: 11px;
   background: var(--bg-panel-tint);
@@ -4415,7 +4415,7 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   transition: all 0.15s ease;
 }
 .habit-row:hover {
-  border-color: rgba(52, 168, 83, 0.45);
+  border-color: rgba(66, 133, 244, 0.45);
   background: var(--bg-panel);
 }
 .habit-row.done {
@@ -4423,9 +4423,16 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   border-color: rgba(52, 168, 83, 0.35);
 }
 
+.hb-main-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
 .hb-check {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
   border: 2px solid var(--border-strong);
   display: inline-flex;
@@ -4441,7 +4448,7 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   background: #34a853;
   color: #fff;
 }
-.hb-check svg { width: 12px; height: 12px; }
+.hb-check svg { width: 11px; height: 11px; }
 
 .hb-ico { font-size: 15px; line-height: 1; flex-shrink: 0; }
 .hb-name {
@@ -4455,6 +4462,70 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   text-overflow: ellipsis;
 }
 .habit-row.done .hb-name { color: var(--g-green-text); }
+
+.hb-step-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.hb-step-btn {
+  padding: 2px 7px;
+  border-radius: 9px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: var(--g-blue-soft);
+  color: var(--g-blue-text);
+  border: 1px solid rgba(66, 133, 244, 0.25);
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+.hb-step-btn:hover { background: var(--g-blue); color: #fff; }
+.hb-step-btn.minus {
+  padding: 2px 6px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border-color: var(--border-subtle);
+}
+.hb-step-btn.minus:hover { background: var(--g-red-soft); color: var(--g-red-text); border-color: rgba(234, 67, 53, 0.35); }
+.habit-row.done .hb-step-btn:not(.minus) {
+  background: rgba(52, 168, 83, 0.16);
+  color: var(--g-green-text);
+  border-color: rgba(52, 168, 83, 0.3);
+}
+
+.hb-prog-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hb-prog-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.hb-prog-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: #4285f4;
+  transition: width 0.22s ease;
+}
+.hb-prog-fill.c-green  { background: #34a853; }
+.hb-prog-fill.c-yellow { background: #f9ab00; }
+.hb-prog-fill.c-red    { background: #ea4335; }
+.hb-prog-fill.c-purple { background: #9334e6; }
+.habit-row.done .hb-prog-fill { background: #34a853; }
+
+.hb-prog-val {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.habit-row.done .hb-prog-val { color: var(--g-green-text); }
 
 .hb-dots {
   display: inline-flex;
@@ -4491,6 +4562,7 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   color: var(--g-yellow-text);
 }
 
+.hc-edit-btn,
 .hc-del-btn {
   width: 20px;
   height: 20px;
@@ -4500,11 +4572,68 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.45;
+  opacity: 0.55;
   flex-shrink: 0;
   transition: all 0.14s ease;
 }
-.hc-del-btn:hover { opacity: 1; background: var(--g-red-soft); color: var(--g-red-text); }
+.hc-edit-btn:hover { opacity: 1; background: var(--g-blue-soft); color: var(--g-blue-text); }
+.hc-del-btn:hover  { opacity: 1; background: var(--g-red-soft);  color: var(--g-red-text); }
+
+/* Preset Quick-Pick Grid inside Modals */
+.hc-preset-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--bg-panel-tint);
+  border: 1px solid var(--border-subtle);
+}
+.hc-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hc-preset-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.hc-preset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hc-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.hc-preset-chip small {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.hc-preset-chip:hover {
+  border-color: var(--g-blue);
+  background: var(--g-blue-soft);
+  color: var(--g-blue-text);
+}
+
+.cd-card {
+  cursor: pointer;
+}
 
 /* Countdown Item Card */
 .cd-card {

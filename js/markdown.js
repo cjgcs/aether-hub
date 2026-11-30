@@ -103,8 +103,9 @@
     } else {
       habits.forEach(function (h) {
         var check = h.done ? 'x' : ' ';
+        var progMeta = (h.target && h.target > 1) ? (' (' + (h.value || 0) + '/' + h.target + (h.unit || '') + ')') : '';
         var streakMeta = h.streak > 0 ? (' `🔥 连续 ' + h.streak + ' 天`') : '';
-        lines.push('- [' + check + '] ' + (h.icon || '🎯') + ' ' + h.name + streakMeta);
+        lines.push('- [' + check + '] ' + (h.icon || '🎯') + ' ' + h.name + progMeta + streakMeta);
       });
     }
     lines.push('');
@@ -221,8 +222,9 @@
       habits.forEach(function (h) {
         var chkClass = h.done ? 'md-chk done' : 'md-chk';
         var chkGlyph = h.done ? '[✓]' : '[ ]';
+        var progTag = (h.target && h.target > 1) ? (' <span class="md-muted">(' + escapeHtml((h.value || 0) + '/' + h.target + (h.unit || '')) + ')</span>') : '';
         var streakTag = h.streak > 0 ? (' <code>🔥 ' + h.streak + '天</code>') : '';
-        parts.push('<li><span class="' + chkClass + '">' + chkGlyph + '</span><span>' + escapeHtml((h.icon || '🎯') + ' ' + h.name) + streakTag + '</span></li>');
+        parts.push('<li><span class="' + chkClass + '">' + chkGlyph + '</span><span>' + escapeHtml((h.icon || '🎯') + ' ' + h.name) + progTag + streakTag + '</span></li>');
       });
       parts.push('</ul>');
     }

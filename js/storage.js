@@ -97,22 +97,87 @@
     };
   }
 
+  var HABIT_PRESETS = [
+    { key: 'water',     id: 'hb_water',     name: '喝水',   icon: '💧', color: 'blue',   target: 2000, step: 250,  unit: 'ml' },
+    { key: 'walk',      id: 'hb_walk',      name: '走路',   icon: '🚶', color: 'green',  target: 8000, step: 1000, unit: '步' },
+    { key: 'breakfast', id: 'hb_breakfast', name: '吃早饭', icon: '🥣', color: 'yellow', target: 1,    step: 1,    unit: '次' },
+    { key: 'wake',      id: 'hb_wake',      name: '早起',   icon: '🌅', color: 'red',    target: 1,    step: 1,    unit: '次' },
+    { key: 'stretch',   id: 'hb_stretch',   name: '拉伸',   icon: '🧘', color: 'purple', target: 15,   step: 5,    unit: '分钟' }
+  ];
+
+  // Official Chinese National Statutory Holidays (Exact Solar Dates 2025-2032 for Lunar Festivals)
+  var CN_HOLIDAY_CALENDAR = {
+    newyear:    { title: '元旦',   icon: '🎉', color: 'red',    fixed: '01-01' },
+    spring:     { title: '春节',   icon: '🧧', color: 'red',    dates: ['2025-01-29','2026-02-17','2027-02-06','2028-01-26','2029-02-13','2030-02-03','2031-01-23','2032-02-11'] },
+    qingming:   { title: '清明节', icon: '🌿', color: 'green',  dates: ['2025-04-04','2026-04-05','2027-04-05','2028-04-04','2029-04-04','2030-04-05','2031-04-05','2032-04-04'] },
+    labor:      { title: '劳动节', icon: '🛠️', color: 'blue',   fixed: '05-01' },
+    dragonboat: { title: '端午节', icon: '🫔', color: 'green',  dates: ['2025-05-31','2026-06-19','2027-06-09','2028-05-28','2029-06-16','2030-06-05','2031-06-24','2032-06-12'] },
+    midautumn:  { title: '中秋节', icon: '🥮', color: 'yellow', dates: ['2025-10-06','2026-09-25','2027-09-15','2028-10-03','2029-09-22','2030-09-12','2031-10-01','2032-09-19'] },
+    national:   { title: '国庆节', icon: '🇨🇳', color: 'red',    fixed: '10-01' }
+  };
+
+  function getNextHolidayDate(holidayKey, baseDateKey) {
+    var base = baseDateKey || todayKey();
+    var h = CN_HOLIDAY_CALENDAR[holidayKey];
+    if (!h) return base;
+    if (h.fixed) {
+      var y = Number(base.slice(0, 4)) || 2026;
+      var cand = y + '-' + h.fixed;
+      return cand >= base ? cand : ((y + 1) + '-' + h.fixed);
+    }
+    if (Array.isArray(h.dates)) {
+      var found = h.dates.find(function (d) { return d >= base; });
+      return found || h.dates[h.dates.length - 1];
+    }
+    return base;
+  }
+
+  function normalizeHabit(h) {
+    if (!h || typeof h !== 'object') return h;
+    var preset = HABIT_PRESETS.find(function (p) { return p.id === h.id; });
+    var target = Number(h.target);
+    var step = Number(h.step);
+    return {
+      id: h.id || uid('hb'),
+      name: String(h.name || (preset ? preset.name : '习惯')),
+      icon: String(h.icon || (preset ? preset.icon : '🎯')),
+      color: String(h.color || (preset ? preset.color : 'green')),
+      target: (target > 0) ? target : (preset ? preset.target : 1),
+      step: (step > 0) ? step : (preset ? preset.step : 1),
+      unit: (h.unit !== undefined && h.unit !== '') ? String(h.unit) : (preset ? preset.unit : '次'),
+      updatedAt: Number(h.updatedAt) || 1
+    };
+  }
+
   function defaultHabits() {
-    return [
-      { id: 'hb_water', name: '喝水 8 杯', icon: '💧', color: 'blue', updatedAt: 1 },
-      { id: 'hb_sport', name: '运动 30 分钟', icon: '🏃', color: 'green', updatedAt: 1 },
-      { id: 'hb_read',  name: '阅读 / 学习', icon: '📖', color: 'purple', updatedAt: 1 },
-      { id: 'hb_sleep', name: '早睡不熬夜', icon: '🌙', color: 'yellow', updatedAt: 1 }
-    ];
+    return HABIT_PRESETS.map(function (p) {
+      return { id: p.id, name: p.name, icon: p.icon, color: p.color, target: p.target, step: p.step, unit: p.unit, updatedAt: 1 };
+    });
+  }
+
+  function defaultHolidayCountdowns() {
+    var base = todayKey();
+    return Object.keys(CN_HOLIDAY_CALENDAR).map(function (key) {
+      var h = CN_HOLIDAY_CALENDAR[key];
+      return {
+        id: 'cd_hol_' + key,
+        title: h.title,
+        icon: h.icon,
+        targetDate: getNextHolidayDate(key, base),
+        repeat: 'holiday',
+        holidayKey: key,
+        color: h.color,
+        updatedAt: 1
+      };
+    });
   }
 
   function defaultCountdowns() {
     var today = todayKey();
-    var y = Number(today.slice(0, 4)) || 2026;
-    return [
-      { id: 'cd_payday',  title: '发薪日',   icon: '💰', targetDate: today.slice(0, 8) + '15', repeat: 'monthly', color: 'yellow', updatedAt: 1 },
-      { id: 'cd_newyear', title: '元旦假期', icon: '🎉', targetDate: (y + 1) + '-01-01',       repeat: 'yearly',  color: 'red',    updatedAt: 1 }
+    var list = [
+      { id: 'cd_payday', title: '发薪日', icon: '💰', targetDate: today.slice(0, 8) + '15', repeat: 'monthly', color: 'yellow', updatedAt: 1 }
     ];
+    return list.concat(defaultHolidayCountdowns());
   }
 
   function daysInMonth(year, month1Based) {
@@ -123,70 +188,117 @@
     var baseKey = baseDateKey || todayKey();
     var baseDate = parseDateKey(baseKey);
     var baseMs = Date.UTC(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
-    var parts = String(cd.targetDate || baseKey).split('-');
-    var ty = Number(parts[0]) || baseDate.getFullYear();
-    var tm = Number(parts[1]) || (baseDate.getMonth() + 1);
-    var td = Number(parts[2]) || baseDate.getDate();
     var repeat = cd.repeat || 'none';
 
-    var nextY = ty, nextM = tm, nextD = td;
-    if (repeat === 'monthly') {
-      nextY = baseDate.getFullYear();
-      nextM = baseDate.getMonth() + 1;
-      nextD = Math.min(td, daysInMonth(nextY, nextM));
-      var candMs = Date.UTC(nextY, nextM - 1, nextD);
-      if (candMs < baseMs) {
-        nextM += 1;
-        if (nextM > 12) { nextM = 1; nextY += 1; }
+    var nextDateKey = cd.targetDate || baseKey;
+    if (repeat === 'holiday' && cd.holidayKey && CN_HOLIDAY_CALENDAR[cd.holidayKey]) {
+      nextDateKey = getNextHolidayDate(cd.holidayKey, baseKey);
+    } else {
+      var parts = String(cd.targetDate || baseKey).split('-');
+      var ty = Number(parts[0]) || baseDate.getFullYear();
+      var tm = Number(parts[1]) || (baseDate.getMonth() + 1);
+      var td = Number(parts[2]) || baseDate.getDate();
+
+      var nextY = ty, nextM = tm, nextD = td;
+      if (repeat === 'monthly') {
+        nextY = baseDate.getFullYear();
+        nextM = baseDate.getMonth() + 1;
         nextD = Math.min(td, daysInMonth(nextY, nextM));
-      }
-    } else if (repeat === 'yearly') {
-      nextY = baseDate.getFullYear();
-      nextM = tm;
-      nextD = Math.min(td, daysInMonth(nextY, nextM));
-      var candYMs = Date.UTC(nextY, nextM - 1, nextD);
-      if (candYMs < baseMs) {
-        nextY += 1;
+        var candMs = Date.UTC(nextY, nextM - 1, nextD);
+        if (candMs < baseMs) {
+          nextM += 1;
+          if (nextM > 12) { nextM = 1; nextY += 1; }
+          nextD = Math.min(td, daysInMonth(nextY, nextM));
+        }
+      } else if (repeat === 'yearly') {
+        nextY = baseDate.getFullYear();
+        nextM = tm;
         nextD = Math.min(td, daysInMonth(nextY, nextM));
+        var candYMs = Date.UTC(nextY, nextM - 1, nextD);
+        if (candYMs < baseMs) {
+          nextY += 1;
+          nextD = Math.min(td, daysInMonth(nextY, nextM));
+        }
       }
+      nextDateKey = nextY + '-' + pad2(nextM) + '-' + pad2(nextD);
     }
 
-    var targetMs = Date.UTC(nextY, nextM - 1, nextD);
+    var nParts = nextDateKey.split('-');
+    var targetMs = Date.UTC(Number(nParts[0]), Number(nParts[1]) - 1, Number(nParts[2]));
     var diffDays = Math.round((targetMs - baseMs) / 86400000);
-    var nextDateKey = nextY + '-' + pad2(nextM) + '-' + pad2(nextD);
+    var repLbl = repeat === 'holiday' ? '法定假日' : (repeat === 'monthly' ? '每月' : (repeat === 'yearly' ? '每年' : '单次'));
 
     if (diffDays === 0) {
-      return { days: 0, signedDays: 0, kind: 'today', nextDate: nextDateKey, repeatLabel: repeat === 'monthly' ? '每月' : (repeat === 'yearly' ? '每年' : '单次') };
+      return { days: 0, signedDays: 0, kind: 'today', nextDate: nextDateKey, repeatLabel: repLbl };
     }
     if (diffDays > 0) {
-      return { days: diffDays, signedDays: diffDays, kind: 'upcoming', nextDate: nextDateKey, repeatLabel: repeat === 'monthly' ? '每月' : (repeat === 'yearly' ? '每年' : '单次') };
+      return { days: diffDays, signedDays: diffDays, kind: 'upcoming', nextDate: nextDateKey, repeatLabel: repLbl };
     }
     return { days: Math.abs(diffDays), signedDays: diffDays, kind: 'past', nextDate: nextDateKey, repeatLabel: '纪念' };
   }
 
-  function isHabitDone(day, habitId) {
-    if (!day || !day.habitChecks || !habitId) return false;
-    var rec = day.habitChecks[habitId];
-    return Boolean(rec && rec.done);
+  function getHabitProgress(day, habit) {
+    var hb = normalizeHabit(habit);
+    var target = hb.target || 1;
+    if (!day || !day.habitChecks || !hb.id) {
+      return { value: 0, target: target, pct: 0, done: false };
+    }
+    var rec = day.habitChecks[hb.id];
+    if (!rec) return { value: 0, target: target, pct: 0, done: false };
+    var val = (typeof rec.value === 'number' && !isNaN(rec.value))
+      ? Math.max(0, rec.value)
+      : (rec.done ? target : 0);
+    var done = Boolean(val >= target);
+    var pct = Math.min(100, Math.round((val / target) * 100));
+    return { value: val, target: target, pct: pct, done: done };
   }
 
-  function toggleHabitCheck(store, dateKey, habitId) {
+  function isHabitDone(day, habitOrId, storeHabits) {
+    if (!day || !day.habitChecks || !habitOrId) return false;
+    var id = typeof habitOrId === 'string' ? habitOrId : habitOrId.id;
+    var rec = day.habitChecks[id];
+    if (!rec) return false;
+    var hb = typeof habitOrId === 'object' ? habitOrId : (Array.isArray(storeHabits) ? storeHabits.find(function (x) { return x.id === id; }) : null);
+    if (hb && Number(hb.target) > 0 && typeof rec.value === 'number') {
+      return rec.value >= Number(hb.target);
+    }
+    return Boolean(rec.done);
+  }
+
+  function stepHabitProgress(store, dateKey, habit, deltaSteps) {
     var day = ensureDay(store, dateKey);
     if (!day.habitChecks || typeof day.habitChecks !== 'object') day.habitChecks = {};
-    var nextDone = !isHabitDone(day, habitId);
-    day.habitChecks[habitId] = { done: nextDone, updatedAt: Date.now() };
-    return nextDone;
+    var hb = normalizeHabit(habit);
+    var prev = getHabitProgress(day, hb);
+    var dir = typeof deltaSteps === 'number' ? deltaSteps : 1;
+    var nextVal;
+    // For single-step habits (target===1, step===1), clicking toggles 0 <-> 1
+    if (hb.target === 1 && hb.step === 1 && dir > 0 && prev.done) {
+      nextVal = 0;
+    } else {
+      nextVal = Math.max(0, Math.round((prev.value + hb.step * dir) * 100) / 100);
+    }
+    var nextDone = nextVal >= hb.target;
+    day.habitChecks[hb.id] = { value: nextVal, done: nextDone, updatedAt: Date.now() };
+    return { value: nextVal, target: hb.target, done: nextDone, justCompleted: (!prev.done && nextDone) };
   }
 
-  function computeHabitStreak(store, habitId, refDateKey) {
+  function toggleHabitCheck(store, dateKey, habitOrId) {
+    var id = typeof habitOrId === 'string' ? habitOrId : habitOrId.id;
+    var hb = typeof habitOrId === 'object' ? habitOrId : ((store.habits || []).find(function (x) { return x.id === id; }) || { id: id, target: 1, step: 1 });
+    var res = stepHabitProgress(store, dateKey, hb, 1);
+    return res.done;
+  }
+
+  function computeHabitStreak(store, habitOrId, refDateKey) {
     var curKey = refDateKey || todayKey();
     var day0 = store.days && store.days[curKey];
-    var doneToday = isHabitDone(day0, habitId);
+    var doneToday = isHabitDone(day0, habitOrId, store.habits);
     var cursor = doneToday ? curKey : offsetDateKey(curKey, -1);
     var streak = 0;
     for (var i = 0; i < 365; i++) {
       var d = store.days && store.days[cursor];
-      if (!isHabitDone(d, habitId)) break;
+      if (!isHabitDone(d, habitOrId, store.habits)) break;
       streak += 1;
       cursor = offsetDateKey(cursor, -1);
     }
@@ -370,9 +482,21 @@
     if (!parsed.deletedEventIds || typeof parsed.deletedEventIds !== 'object') parsed.deletedEventIds = {};
     if (!Array.isArray(parsed.habits)) {
       parsed.habits = defaultHabits().filter(function (h) { return !parsed.deletedHabitIds[h.id]; });
+    } else {
+      parsed.habits = parsed.habits.map(normalizeHabit);
     }
     if (!Array.isArray(parsed.countdowns)) {
       parsed.countdowns = defaultCountdowns().filter(function (c) { return !parsed.deletedCountdownIds[c.id]; });
+    } else {
+      // Auto-upgrade legacy generic cd_newyear and ensure 7 statutory holidays are present unless explicitly deleted
+      parsed.countdowns = parsed.countdowns.filter(function (c) { return c && c.id !== 'cd_newyear'; });
+      var existingCdIds = {};
+      parsed.countdowns.forEach(function (c) { existingCdIds[c.id] = true; });
+      defaultHolidayCountdowns().forEach(function (hol) {
+        if (!existingCdIds[hol.id] && !parsed.deletedCountdownIds[hol.id]) {
+          parsed.countdowns.push(hol);
+        }
+      });
     }
     ensureDay(parsed, todayKey());
     return parsed;
@@ -678,8 +802,15 @@
     load: load,
     save: save,
     getYesterdayUnfinished: getYesterdayUnfinished,
+    HABIT_PRESETS: HABIT_PRESETS,
+    CN_HOLIDAY_CALENDAR: CN_HOLIDAY_CALENDAR,
+    getNextHolidayDate: getNextHolidayDate,
+    normalizeHabit: normalizeHabit,
     defaultHabits: defaultHabits,
+    defaultHolidayCountdowns: defaultHolidayCountdowns,
     defaultCountdowns: defaultCountdowns,
+    getHabitProgress: getHabitProgress,
+    stepHabitProgress: stepHabitProgress,
     isHabitDone: isHabitDone,
     toggleHabitCheck: toggleHabitCheck,
     computeHabitStreak: computeHabitStreak,
