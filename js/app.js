@@ -81,6 +81,7 @@
   var weatherSearchTimer = null;
   var weatherPollTimer = null;
   var lastWeatherCityKey = '';
+  var dirtyBarDismissedAtCount = 0;
 
   // Timer State
   var timer = {
@@ -479,13 +480,19 @@
     dom.btnLoadDemo = $('btn-load-demo');
 
     dom.toastStack = $('toast-stack');
+    dom.syncDirtyBar = $('sync-dirty-bar');
+    dom.syncDirtyMsg = $('sync-dirty-msg');
+    dom.btnDirtySyncNow = $('btn-dirty-sync-now');
+    dom.btnDirtySyncLater = $('btn-dirty-sync-later');
   }
 
   function currentDay() { return Storage.ensureDay(store, selectedDate); }
-  function persist() {
-    store.updatedAt = Date.now();
+  function persist(isSettingsChange) {
+    var now = Date.now();
+    store.updatedAt = now;
+    if (isSettingsChange) store.settingsUpdatedAt = now;
     Storage.save(store);
-    if (Sync) Sync.schedulePush(store);
+    if (Sync) Sync.markDirty();
   }
 
   function showToast(message, variant) {
@@ -1006,7 +1013,7 @@
       var checkBtn = document.createElement('button');
       checkBtn.type = 'button'; checkBtn.className = 'todo-check';
       checkBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-      checkBtn.addEventListener('click', function () { task.done = !task.done; persist(); renderAll(); });
+      checkBtn.addEventListener('click', function () { task.done = !task.done; task.updatedAt = Date.now(); persist(); renderAll(); });
 
       var prioTag = document.createElement('span');
       prioTag.className = 'todo-prio-tag ' + (task.priority || 'P1');
@@ -1014,6 +1021,7 @@
       prioTag.addEventListener('click', function () {
         var order = ['P0', 'P1', 'P2'];
         task.priority = order[(order.indexOf(task.priority || 'P1') + 1) % 3];
+        task.updatedAt = Date.now();
         persist(); renderAll();
       });
 
@@ -1027,7 +1035,7 @@
         var doneEdit = false;
         function commit(save) {
           if (doneEdit) return; doneEdit = true;
-          if (save && input.value.trim()) { task.title = input.value.trim(); persist(); }
+          if (save && input.value.trim()) { task.title = input.value.trim(); task.updatedAt = Date.now(); persist(); }
           renderAll();
         }
         input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') commit(true); else if (ev.key === 'Escape') commit(false); });
@@ -1094,6 +1102,7 @@
       delBtn.addEventListener('click', function () {
         day.tasks = day.tasks.filter(function (x) { return x.id !== task.id; });
         if (day.lockedTaskId === task.id) day.lockedTaskId = null;
+        Storage.recordDeletedTask(store, task.id);
         persist(); renderAll();
       });
 
@@ -2756,7 +2765,8 @@
             channels: draft.channels,
             note: draft.note,
             remindedKey: null,
-            snoozeUntil: null
+            snoozeUntil: null,
+            updatedAt: Date.now()
           });
           if (origDate !== targetDate) {
             oldDay.tasks = oldDay.tasks.filter(function (x) { return x.id !== origId; });
@@ -2779,7 +2789,8 @@
           note: draft.note,
           remindedKey: null,
           snoozeUntil: null,
-          createdAt: targetDate
+          createdAt: targetDate,
+          updatedAt: Date.now()
         };
         targetDay.tasks.unshift(newTask);
         if (!targetDay.lockedTaskId) targetDay.lockedTaskId = newTask.id;
@@ -2792,7 +2803,7 @@
       } else {
         renderAll();
       }
-      showToast(origId ? '待办已更新并同步云端' : ('已新增待办' + (draft.dueTime ? ('（⏰ ' + draft.dueTime + ' 提醒）') : '')), 'success');
+      showToast(origId ? '待办已更新（已存本地，点击同步或等待 1 分钟自动合并）' : ('已新增待办' + (draft.dueTime ? ('（⏰ ' + draft.dueTime + ' 提醒）') : '')), 'success');
     });
 
     // Strong Reminder Alert Dialog Actions
@@ -2919,7 +2930,7 @@
       e.preventDefault();
       var title = dom.todoInput.value.trim(); if (!title) return;
       var day = currentDay();
-      var t = { id: Storage.uid('t'), title: title, priority: newTaskPriority, est: newTaskEst, donePomos: 0, done: false, createdAt: selectedDate };
+      var t = { id: Storage.uid('t'), title: title, priority: newTaskPriority, est: newTaskEst, donePomos: 0, done: false, createdAt: selectedDate, updatedAt: Date.now() };
       day.tasks.unshift(t); if (!day.lockedTaskId) day.lockedTaskId = t.id;
       dom.todoInput.value = ''; persist(); renderAll();
     });
@@ -3132,50 +3143,67 @@
     dom.btnHudReset.addEventListener('click', resetTimer);
     dom.btnHudSkip.addEventListener('click', function () { completePhase(true); });
 
-    // Cloud Sync Pill & Smart 5-Second Auto-Sync Actions
+    // Cloud Sync Pill & Safe 1-Minute Lossless Merge Sync Actions
     function renderSyncUI(st) {
       if (!dom.btnSyncPill) return;
-      dom.btnSyncPill.classList.remove('synced', 'syncing', 'error');
-      var auto5s = store.settings.autoSync5s !== false;
-      if (st.status === 'synced') {
-        dom.btnSyncPill.classList.add('synced');
-        var tStr = st.lastSyncAt ? formatHHMM(new Date(st.lastSyncAt)) : '';
-        dom.syncPillText.textContent = (auto5s ? '☁ 5s同步' : '☁ 已同步') + (tStr ? (' · ' + tStr) : '');
-        dom.syncStatusDesc.textContent = '☁ 云端已连接（最近同步 ' + (tStr || '刚刚') + '），网页设置与待办变动将自动上传，前台每 5 秒同步更新。';
-      } else if (st.status === 'syncing') {
+      dom.btnSyncPill.classList.remove('synced', 'syncing', 'error', 'dirty');
+      var auto1m = store.settings.autoSync5s !== false;
+      var isDirty = Boolean(st.enabled && st.dirty);
+
+      if (st.status === 'syncing') {
         dom.btnSyncPill.classList.add('syncing');
-        dom.syncPillText.textContent = '同步中...';
+        dom.syncPillText.textContent = '合并同步中...';
       } else if (st.status === 'error') {
         dom.btnSyncPill.classList.add('error');
-        dom.syncPillText.textContent = '同步异常';
+        dom.syncPillText.textContent = isDirty ? '● 同步失败 · 重试' : '同步异常';
         dom.syncStatusDesc.textContent = '⚠ ' + (st.lastError || '云端同步失败，当前数据已安全保存在本地。');
+      } else if (isDirty) {
+        dom.btnSyncPill.classList.add('dirty');
+        dom.syncPillText.textContent = '● 待同步 · 点击上传';
+        dom.syncStatusDesc.textContent = '📝 检测到本地有 ' + (st.pendingChanges || 1) + ' 处改动尚未上传。点击顶部胶囊或下方「合并并上传」立即同步，' + (auto1m ? '或等待每 1 分钟自动无损合并同步。' : '当前为纯手动确认模式。');
+      } else if (st.status === 'synced') {
+        dom.btnSyncPill.classList.add('synced');
+        var tStr = st.lastSyncAt ? formatHHMM(new Date(st.lastSyncAt)) : '';
+        dom.syncPillText.textContent = (auto1m ? '☁ 1分钟同步' : '☁ 已同步') + (tStr ? (' · ' + tStr) : '');
+        dom.syncStatusDesc.textContent = '☁ 云端已连接（最近同步 ' + (tStr || '刚刚') + '），采用按 ID 无损合并机制（新增待办绝不清除旧任务），' + (auto1m ? '前台每 1 分钟自动同步。' : '当前为修改后手动确认同步模式。');
       } else {
         dom.syncPillText.textContent = '本地存储';
-        dom.syncStatusDesc.textContent = '连接同步口令后，网页所有设置与待办变动将自动上传云端，前台每 5 秒检查更新（无改动不消耗 KV 写入额度）。';
+        dom.syncStatusDesc.textContent = '连接同步口令后，每 1 分钟自动执行「先拉取 → 按 ID 无损合并 → 再上传」（新增待办绝不覆盖旧待办，无改动不消耗 KV 写入额度）。';
+      }
+
+      // Floating bottom sync reminder bar when user has unsynced edits
+      if (dom.syncDirtyBar) {
+        if (!isDirty) {
+          dirtyBarDismissedAtCount = 0;
+          dom.syncDirtyBar.classList.add('hidden');
+        } else if ((st.pendingChanges || 1) > dirtyBarDismissedAtCount) {
+          dom.syncDirtyMsg.textContent = auto1m
+            ? ('检测到本地修改，点击立即合并同步（或等待 1 分钟自动同步）')
+            : ('检测到本地修改，是否立即无损合并同步到云端？');
+          dom.syncDirtyBar.classList.remove('hidden');
+        }
       }
     }
 
     function applyCloudDataIfPresent(res, silent) {
       if (res && !res.empty && !res.unchanged && res.data && res.data.days) {
         var cloudTs = Number(res.updatedAt) || 0;
-        var localTs = Number(store.updatedAt) || 0;
-        if (store.isDemo || cloudTs > localTs) {
-          store = Storage.parseImportJSON(JSON.stringify(res.data));
-          store.updatedAt = cloudTs || Date.now();
-          Storage.save(store);
-          applyTheme(store.settings.theme);
-          if (Weather && weatherCityKey(store.settings.weatherCity) !== lastWeatherCityKey) {
-            triggerWeatherRefresh(false);
-          }
-          if (dom.cfgNotifyEmail && document.activeElement !== dom.cfgNotifyEmail) {
-            dom.cfgNotifyEmail.value = store.settings.notifyEmail || '';
-          }
-          if (dom.cfgAutoSync5s) dom.cfgAutoSync5s.checked = store.settings.autoSync5s !== false;
-          selectedEventId = store.worldEvents[0] ? store.worldEvents[0].id : null;
-          renderAll();
-          if (!silent) showToast('已从云端同步最新数据', 'success');
-          return true;
+        var merged = Storage.mergeStores(store, res.data);
+        merged.updatedAt = Math.max(Number(store.updatedAt) || 0, cloudTs, Date.now());
+        store = merged;
+        Storage.save(store);
+        applyTheme(store.settings.theme);
+        if (Weather && weatherCityKey(store.settings.weatherCity) !== lastWeatherCityKey) {
+          triggerWeatherRefresh(false);
         }
+        if (dom.cfgNotifyEmail && document.activeElement !== dom.cfgNotifyEmail) {
+          dom.cfgNotifyEmail.value = store.settings.notifyEmail || '';
+        }
+        if (dom.cfgAutoSync5s) dom.cfgAutoSync5s.checked = store.settings.autoSync5s !== false;
+        selectedEventId = store.worldEvents[0] ? store.worldEvents[0].id : null;
+        renderAll();
+        if (!silent) showToast('已与云端完成无损合并同步', 'success');
+        return true;
       }
       return false;
     }
@@ -3191,9 +3219,9 @@
     }
 
     if (Sync) {
+      Sync.setLocalStoreProvider(function () { return store; });
       Sync.onStatusChange(renderSyncUI);
       Sync.onRemoteUpdate(function (res) {
-        // Silently apply newer data from another device every 5s!
         applyCloudDataIfPresent(res, true);
       });
 
@@ -3203,16 +3231,45 @@
       if (dom.cfgNotifyEmail) dom.cfgNotifyEmail.value = store.settings.notifyEmail || '';
       renderSyncUI(Sync.getState());
 
+      // Clicking topbar pill: if local changes pending -> sync immediately; otherwise open Settings
       dom.btnSyncPill.addEventListener('click', function () {
-        dom.btnOpenSettings.click();
+        var st = Sync.getState();
+        if (st.enabled && st.dirty) {
+          Sync.syncNow().then(function () {
+            showToast('已无损合并并同步最新改动到云端', 'success');
+          }).catch(function (err) {
+            showToast(err && err.message ? err.message : '云端同步失败，请稍后重试', 'warn');
+          });
+        } else {
+          dom.btnOpenSettings.click();
+        }
       });
+
+      if (dom.btnDirtySyncNow) {
+        dom.btnDirtySyncNow.addEventListener('click', function () {
+          dom.btnDirtySyncNow.disabled = true;
+          Sync.syncNow().then(function () {
+            showToast('已无损合并并同步到云端（保留两端全部待办）', 'success');
+          }).catch(function (err) {
+            showToast(err && err.message ? err.message : '同步失败，改动已安全保存在本地', 'warn');
+          }).finally(function () {
+            dom.btnDirtySyncNow.disabled = false;
+          });
+        });
+      }
+      if (dom.btnDirtySyncLater) {
+        dom.btnDirtySyncLater.addEventListener('click', function () {
+          dirtyBarDismissedAtCount = Sync.getState().pendingChanges || 1;
+          dom.syncDirtyBar.classList.add('hidden');
+        });
+      }
 
       dom.cfgAutoSync5s.addEventListener('change', function (e) {
         store.settings.autoSync5s = e.target.checked;
-        persist();
+        persist(true);
         refreshAutoSyncLoop();
         renderSyncUI(Sync.getState());
-        showToast(e.target.checked ? '已开启前台每 5 秒自动云端同步' : '已暂停 5 秒自动轮询（改动仍会自动上传）');
+        showToast(e.target.checked ? '已开启前台每 1 分钟自动无损合并同步' : '已切换为纯手动确认同步模式（修改后将提醒你手动上传）');
       });
 
       dom.btnSaveEmail.addEventListener('click', function () {
@@ -3222,15 +3279,15 @@
           return;
         }
         store.settings.notifyEmail = email;
-        persist();
-        showToast(email ? '提醒邮箱已保存并同步至云端' : '已清空提醒邮箱', 'success');
+        persist(true);
+        showToast(email ? '提醒邮箱已保存，点击立即同步或等待 1 分钟自动上传' : '已清空提醒邮箱', 'success');
       });
 
       dom.btnTestEmail.addEventListener('click', function () {
         var email = (dom.cfgNotifyEmail.value || store.settings.notifyEmail || '').trim();
         if (!email) { showToast('请先填写收件邮箱', 'warn'); dom.cfgNotifyEmail.focus(); return; }
         store.settings.notifyEmail = email;
-        persist();
+        persist(true);
         dom.btnTestEmail.disabled = true;
         Sync.sendReminderEmail({
           to: email,
@@ -3264,13 +3321,14 @@
           if (res.empty) {
             return Sync.pushNow(store, pass).then(function () {
               refreshAutoSyncLoop();
-              showToast('云端首次初始化成功，已开启每 5 秒自动同步', 'success');
+              showToast('云端首次初始化成功，已开启每 1 分钟无损自动同步', 'success');
             });
           }
-          var replaced = applyCloudDataIfPresent(res, true);
-          refreshAutoSyncLoop();
-          showToast(replaced ? '已连接云端并拉取最新数据（5s自动同步中）' : '已连接云端，正在同步本地最新改动', 'success');
-          if (!replaced) return Sync.pushNow(store, pass);
+          applyCloudDataIfPresent(res, true);
+          return Sync.pushNow(store, pass).then(function () {
+            refreshAutoSyncLoop();
+            showToast('已连接云端并完成双向无损合并（1 分钟自动同步中）', 'success');
+          });
         }).catch(function (err) {
           showToast(err.message, 'warn');
         });
@@ -3281,12 +3339,7 @@
         if (!pass) { showToast('请先输入同步口令', 'warn'); return; }
         Sync.pull(pass, 0).then(function (res) {
           if (res.empty) { showToast('云端暂无历史数据'); return; }
-          store = Storage.parseImportJSON(JSON.stringify(res.data));
-          store.updatedAt = res.updatedAt || Date.now();
-          Storage.save(store);
-          applyTheme(store.settings.theme);
-          renderAll();
-          showToast('已强制拉取云端最新数据', 'success');
+          applyCloudDataIfPresent(res, false);
         }).catch(function (err) { showToast(err.message, 'warn'); });
       });
 
@@ -3296,17 +3349,18 @@
         store.updatedAt = Date.now();
         Storage.save(store);
         Sync.pushNow(store, pass).then(function () {
-          showToast('已将当前设置与全部数据上传至 Cloudflare KV', 'success');
+          showToast('已与云端无损合并并上传至 Cloudflare KV', 'success');
         }).catch(function (err) { showToast(err.message, 'warn'); });
       });
 
       dom.btnSyncDisconnect.addEventListener('click', function () {
         Sync.clearConfig();
         if (dom.cfgSyncPass) dom.cfgSyncPass.value = '';
+        if (dom.syncDirtyBar) dom.syncDirtyBar.classList.add('hidden');
         showToast('已断开云端同步，切换回纯本地存储');
       });
 
-      // Auto-pull & launch 5s smart sync loop on startup if already connected
+      // Auto-pull & lossless merge on startup if already connected, then start 1-minute loop
       if (syncCfg.enabled && syncCfg.passphrase && Sync.isCloudCapable()) {
         Sync.pull(syncCfg.passphrase, 0).then(function (res) {
           applyCloudDataIfPresent(res, true);

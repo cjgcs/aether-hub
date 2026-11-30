@@ -113,6 +113,12 @@
     var store = {
       version: 2,
       isDemo: false,
+      updatedAt: Date.now(),
+      settingsUpdatedAt: Date.now(),
+      deletedTaskIds: {},
+      deletedDishIds: {},
+      deletedNewsIds: {},
+      deletedEventIds: {},
       settings: Object.assign(defaultSettings(), existingSettings || {}),
       days: {},
       news: Array.isArray(existingNews) && existingNews.length ? existingNews : defaultNewsList(),
@@ -254,8 +260,200 @@
       if (!Array.isArray(parsed.food.customDishes)) parsed.food.customDishes = [];
       if (!Array.isArray(parsed.food.blockedIds)) parsed.food.blockedIds = [];
     }
+    if (!parsed.deletedTaskIds || typeof parsed.deletedTaskIds !== 'object') parsed.deletedTaskIds = {};
+    if (!parsed.deletedDishIds || typeof parsed.deletedDishIds !== 'object') parsed.deletedDishIds = {};
+    if (!parsed.deletedNewsIds || typeof parsed.deletedNewsIds !== 'object') parsed.deletedNewsIds = {};
+    if (!parsed.deletedEventIds || typeof parsed.deletedEventIds !== 'object') parsed.deletedEventIds = {};
     ensureDay(parsed, todayKey());
     return parsed;
+  }
+
+  function mergeTombstones(a, b) {
+    var out = {};
+    [a, b].forEach(function (src) {
+      if (!src || typeof src !== 'object') return;
+      Object.keys(src).forEach(function (k) {
+        var ts = Number(src[k]) || 0;
+        if (ts > (out[k] || 0)) out[k] = ts;
+      });
+    });
+    // Trim oldest entries if map ever exceeds 400 tombstones
+    var keys = Object.keys(out);
+    if (keys.length > 400) {
+      keys.sort(function (x, y) { return out[y] - out[x]; });
+      var trimmed = {};
+      keys.slice(0, 400).forEach(function (k) { trimmed[k] = out[k]; });
+      return trimmed;
+    }
+    return out;
+  }
+
+  function mergeById(localArr, remoteArr, tombstones, preferLocal) {
+    var map = {};
+    var order = [];
+    var addList = function (arr, isLocal) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (item) {
+        if (!item || !item.id) return;
+        var delAt = tombstones && tombstones[item.id] ? Number(tombstones[item.id]) : 0;
+        var itemTs = Number(item.updatedAt) || 0;
+        if (delAt > 0 && delAt >= itemTs) return;
+
+        if (!map[item.id]) {
+          map[item.id] = Object.assign({}, item);
+          order.push(item.id);
+        } else {
+          var prev = map[item.id];
+          var prevTs = Number(prev.updatedAt) || 0;
+          var winner = (itemTs > prevTs) ? item : (prevTs > itemTs ? prev : (isLocal && preferLocal ? item : prev));
+          var merged = Object.assign({}, prev, winner);
+          // Preserve monotonic task fields cleanly
+          if (typeof prev.donePomos === 'number' || typeof item.donePomos === 'number') {
+            merged.donePomos = Math.max(Number(prev.donePomos) || 0, Number(item.donePomos) || 0);
+          }
+          if (prev.remindedKey || item.remindedKey) {
+            merged.remindedKey = (itemTs >= prevTs ? item.remindedKey : prev.remindedKey) || prev.remindedKey || item.remindedKey;
+          }
+          map[item.id] = merged;
+        }
+      });
+    };
+    if (preferLocal) {
+      addList(localArr, true);
+      addList(remoteArr, false);
+    } else {
+      addList(remoteArr, false);
+      addList(localArr, true);
+    }
+    return order.map(function (id) { return map[id]; });
+  }
+
+  function mergeDay(localDay, remoteDay, deletedTaskIds, preferLocal) {
+    if (!localDay) return JSON.parse(JSON.stringify(remoteDay));
+    if (!remoteDay) return JSON.parse(JSON.stringify(localDay));
+
+    var tasks = mergeById(localDay.tasks || [], remoteDay.tasks || [], deletedTaskIds, preferLocal);
+    var sessions = mergeById(localDay.sessions || [], remoteDay.sessions || [], null, preferLocal);
+
+    // Merge meals: never overwrite a recorded meal with null
+    var lm = localDay.meals || {};
+    var rm = remoteDay.meals || {};
+    var meals = {};
+    ['breakfast', 'lunch', 'dinner'].forEach(function (slot) {
+      if (lm[slot] && !rm[slot]) meals[slot] = Object.assign({}, lm[slot]);
+      else if (!lm[slot] && rm[slot]) meals[slot] = Object.assign({}, rm[slot]);
+      else if (lm[slot] && rm[slot]) {
+        var lt = Number(lm[slot].eatenAt) || 0;
+        var rt = Number(rm[slot].eatenAt) || 0;
+        meals[slot] = Object.assign({}, (lt > rt || (lt === rt && preferLocal)) ? lm[slot] : rm[slot]);
+      } else {
+        meals[slot] = null;
+      }
+    });
+
+    // Merge reflection: prefer non-empty text, otherwise newer side
+    var lr = localDay.reflection || createEmptyDay().reflection;
+    var rr = remoteDay.reflection || createEmptyDay().reflection;
+    var reflection = {
+      energy: preferLocal ? (lr.energy || rr.energy || 4) : (rr.energy || lr.energy || 4),
+      focusScore: preferLocal ? (lr.focusScore || rr.focusScore || 4) : (rr.focusScore || lr.focusScore || 4)
+    };
+    ['highlight', 'friction', 'tomorrow', 'notes'].forEach(function (f) {
+      var lv = String(lr[f] || '');
+      var rv = String(rr[f] || '');
+      if (lv && !rv) reflection[f] = lv;
+      else if (!lv && rv) reflection[f] = rv;
+      else reflection[f] = preferLocal ? lv : rv;
+    });
+
+    var lockedId = preferLocal ? (localDay.lockedTaskId || remoteDay.lockedTaskId) : (remoteDay.lockedTaskId || localDay.lockedTaskId);
+    if (lockedId && !tasks.some(function (t) { return t.id === lockedId; })) lockedId = null;
+
+    return {
+      tasks: tasks,
+      lockedTaskId: lockedId,
+      sessions: sessions,
+      meals: meals,
+      reflection: reflection,
+      rolloverDismissed: Boolean(localDay.rolloverDismissed || remoteDay.rolloverDismissed)
+    };
+  }
+
+  // Lossless cross-device merge: adding new tasks on either device NEVER wipes existing tasks!
+  function mergeStores(localStore, remoteStore) {
+    if (!remoteStore || typeof remoteStore !== 'object' || !remoteStore.days) {
+      return hydrateStore(JSON.parse(JSON.stringify(localStore)));
+    }
+    if (!localStore || typeof localStore !== 'object' || !localStore.days) {
+      return hydrateStore(JSON.parse(JSON.stringify(remoteStore)));
+    }
+
+    // Never let Demo data overwrite real user data
+    if (localStore.isDemo && !remoteStore.isDemo) {
+      var fromRemote = hydrateStore(JSON.parse(JSON.stringify(remoteStore)));
+      fromRemote.isDemo = false;
+      return fromRemote;
+    }
+    if (!localStore.isDemo && remoteStore.isDemo) {
+      var fromLocal = hydrateStore(JSON.parse(JSON.stringify(localStore)));
+      fromLocal.isDemo = false;
+      return fromLocal;
+    }
+
+    var localTs = Number(localStore.updatedAt) || 0;
+    var remoteTs = Number(remoteStore.updatedAt) || 0;
+    var preferLocal = localTs >= remoteTs;
+
+    var deletedTaskIds = mergeTombstones(localStore.deletedTaskIds, remoteStore.deletedTaskIds);
+    var deletedDishIds = mergeTombstones(localStore.deletedDishIds, remoteStore.deletedDishIds);
+    var deletedNewsIds = mergeTombstones(localStore.deletedNewsIds, remoteStore.deletedNewsIds);
+    var deletedEventIds = mergeTombstones(localStore.deletedEventIds, remoteStore.deletedEventIds);
+
+    var dayKeys = {};
+    Object.keys(localStore.days || {}).forEach(function (k) { dayKeys[k] = true; });
+    Object.keys(remoteStore.days || {}).forEach(function (k) { dayKeys[k] = true; });
+
+    var mergedDays = {};
+    Object.keys(dayKeys).forEach(function (k) {
+      mergedDays[k] = mergeDay(localStore.days[k], remoteStore.days[k], deletedTaskIds, preferLocal);
+    });
+
+    var lSetTs = Number(localStore.settingsUpdatedAt) || localTs;
+    var rSetTs = Number(remoteStore.settingsUpdatedAt) || remoteTs;
+    var mergedSettings = (lSetTs >= rSetTs)
+      ? Object.assign(defaultSettings(), remoteStore.settings || {}, localStore.settings || {})
+      : Object.assign(defaultSettings(), localStore.settings || {}, remoteStore.settings || {});
+
+    var lFood = localStore.food || { customDishes: [], blockedIds: [] };
+    var rFood = remoteStore.food || { customDishes: [], blockedIds: [] };
+    var blockedSet = {};
+    (lFood.blockedIds || []).concat(rFood.blockedIds || []).forEach(function (id) { blockedSet[id] = true; });
+
+    var merged = {
+      version: 2,
+      isDemo: Boolean(localStore.isDemo && remoteStore.isDemo),
+      updatedAt: Math.max(localTs, remoteTs, Date.now()),
+      settingsUpdatedAt: Math.max(lSetTs, rSetTs),
+      deletedTaskIds: deletedTaskIds,
+      deletedDishIds: deletedDishIds,
+      deletedNewsIds: deletedNewsIds,
+      deletedEventIds: deletedEventIds,
+      settings: mergedSettings,
+      days: mergedDays,
+      news: mergeById(localStore.news || [], remoteStore.news || [], deletedNewsIds, preferLocal),
+      worldEvents: mergeById(localStore.worldEvents || [], remoteStore.worldEvents || [], deletedEventIds, preferLocal),
+      food: {
+        customDishes: mergeById(lFood.customDishes || [], rFood.customDishes || [], deletedDishIds, preferLocal),
+        blockedIds: Object.keys(blockedSet)
+      }
+    };
+    return hydrateStore(merged);
+  }
+
+  function recordDeletedTask(store, taskId) {
+    if (!store || !taskId) return;
+    if (!store.deletedTaskIds || typeof store.deletedTaskIds !== 'object') store.deletedTaskIds = {};
+    store.deletedTaskIds[taskId] = Date.now();
   }
 
   function load() {
@@ -334,6 +532,8 @@
     load: load,
     save: save,
     getYesterdayUnfinished: getYesterdayUnfinished,
+    mergeStores: mergeStores,
+    recordDeletedTask: recordDeletedTask,
     exportJSON: exportJSON,
     parseImportJSON: parseImportJSON
   };

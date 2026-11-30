@@ -4207,6 +4207,69 @@ html[data-theme="dark"] .wx-axis-rain { fill: #8ab4f8; }
   .wx-advice-grid { grid-template-columns: 1fr; padding: 10px 11px 12px; }
 }
 
+/* ==========================================================================
+   SYNC DIRTY HIGHLIGHT & BOTTOM REMINDER BAR (1-Minute Safe Lossless Sync)
+   ========================================================================== */
+
+.sync-pill.dirty {
+  background: var(--g-yellow-soft);
+  border-color: rgba(249, 171, 0, 0.55);
+  color: var(--g-yellow-text);
+}
+.sync-pill.dirty .sync-dot {
+  background: #f9ab00;
+  animation: pulse-dot 1.4s infinite;
+}
+
+.sync-dirty-bar {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 92;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: var(--bg-panel);
+  border: 1.5px solid rgba(249, 171, 0, 0.5);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(249, 171, 0, 0.18);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  animation: wxPopIn 0.18s ease-out;
+}
+
+.sync-dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f9ab00;
+  flex-shrink: 0;
+  animation: pulse-dot 1.4s infinite;
+}
+
+.sync-dirty-msg {
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .sync-dirty-bar {
+    left: 12px;
+    right: 12px;
+    bottom: 72px;
+    justify-content: space-between;
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+  .sync-dirty-msg {
+    white-space: normal;
+    flex: 1;
+    line-height: 1.35;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130c">
+  <link rel="stylesheet" href="css/styles.css?v=20261130d">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -1290,19 +1290,19 @@
 
       <div class="dialog-body">
         <section class="cfg-section cfg-sync-section">
-          <h4>☁ 每 5 秒智能跨端云同步（Cloudflare Pages + KV）</h4>
-          <p class="cfg-desc" id="sync-status-desc">连接同步口令后，网页所有设置与待办变动将自动上传云端，前台每 5 秒检查更新（无改动不消耗 KV 写入额度）。</p>
+          <h4>☁ 每 1 分钟智能无损跨端云同步（Cloudflare Pages + KV）</h4>
+          <p class="cfg-desc" id="sync-status-desc">连接同步口令后，每 1 分钟自动执行「先拉取 → 按 ID 无损合并 → 再上传」（新增待办绝不覆盖旧待办，无改动不消耗 KV 写入额度）。</p>
           <div class="cfg-sync-row">
             <input type="password" id="cfg-sync-pass" class="sync-pass-input" placeholder="输入你在 Cloudflare 设置的同步口令..." autocomplete="current-password">
             <button type="button" class="btn-primary btn-sm" id="btn-sync-connect">连接并同步</button>
           </div>
           <label class="cfg-checkbox" style="margin-top:9px">
             <input type="checkbox" id="cfg-auto-sync-5s" checked>
-            <span>开启前台每 5 秒自动云端同步（网页设置、待办与打卡实时互通）</span>
+            <span>开启前台每 1 分钟自动合并同步（关闭后转为修改提醒 + 手动确认上传）</span>
           </label>
           <div class="cfg-inline-actions" style="margin-top:8px">
-            <button type="button" class="btn-secondary btn-xs" id="btn-sync-pull">↓ 立即拉取</button>
-            <button type="button" class="btn-secondary btn-xs" id="btn-sync-push">↑ 立即上传</button>
+            <button type="button" class="btn-secondary btn-xs" id="btn-sync-pull">↓ 拉取并合并</button>
+            <button type="button" class="btn-secondary btn-xs" id="btn-sync-push">↑ 合并并上传</button>
             <button type="button" class="btn-secondary btn-xs" id="btn-sync-disconnect">断开云同步</button>
           </div>
         </section>
@@ -1598,19 +1598,25 @@
   </dialog>
 
   <div class="weather-backdrop hidden" id="weather-backdrop" aria-hidden="true"></div>
+  <div class="sync-dirty-bar hidden" id="sync-dirty-bar" role="status" aria-live="polite">
+    <span class="sync-dirty-dot" aria-hidden="true"></span>
+    <span class="sync-dirty-msg" id="sync-dirty-msg">检测到本地修改，尚未同步到云端</span>
+    <button type="button" class="btn-primary btn-xs" id="btn-dirty-sync-now">☁ 立即同步</button>
+    <button type="button" class="btn-ghost btn-xs" id="btn-dirty-sync-later" title="隐藏提示条，将等待 1 分钟自动合并或顶部手动同步">稍后</button>
+  </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130c"></script>
-  <script defer src="js/world.js?v=20261130c"></script>
-  <script defer src="js/news.js?v=20261130c"></script>
-  <script defer src="js/food.js?v=20261130c"></script>
-  <script defer src="js/rates.js?v=20261130c"></script>
-  <script defer src="js/weather.js?v=20261130c"></script>
-  <script defer src="js/storage.js?v=20261130c"></script>
-  <script defer src="js/sync.js?v=20261130c"></script>
-  <script defer src="js/reminder.js?v=20261130c"></script>
-  <script defer src="js/audio.js?v=20261130c"></script>
-  <script defer src="js/markdown.js?v=20261130c"></script>
-  <script defer src="js/app.js?v=20261130c"></script>
+  <script defer src="js/almanac.js?v=20261130d"></script>
+  <script defer src="js/world.js?v=20261130d"></script>
+  <script defer src="js/news.js?v=20261130d"></script>
+  <script defer src="js/food.js?v=20261130d"></script>
+  <script defer src="js/rates.js?v=20261130d"></script>
+  <script defer src="js/weather.js?v=20261130d"></script>
+  <script defer src="js/storage.js?v=20261130d"></script>
+  <script defer src="js/sync.js?v=20261130d"></script>
+  <script defer src="js/reminder.js?v=20261130d"></script>
+  <script defer src="js/audio.js?v=20261130d"></script>
+  <script defer src="js/markdown.js?v=20261130d"></script>
+  <script defer src="js/app.js?v=20261130d"></script>
 </body>
 </html>

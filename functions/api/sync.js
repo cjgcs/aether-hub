@@ -1,7 +1,9 @@
 /* ==========================================================================
-   AETHER HUB // Cloudflare Pages Function: Smart 5s Cross-Device Sync API
+   AETHER HUB // Cloudflare Pages Function: Lossless 1-Minute Cross-Device Sync API
    Route: /api/sync (GET / PUT)
-   Supports GET /api/sync?since=<updatedAt> for lightweight unchanged polling.
+   - Supports GET /api/sync?since=<updatedAt> for lightweight unchanged polling
+   - PUT /api/sync performs server-side lossless merge with existing KV record
+     so adding a new task on one device NEVER overwrites tasks from another device!
    ========================================================================== */
 
 const KV_DATA_KEY = 'aether_user_store_v2';
@@ -68,6 +70,165 @@ async function authenticate(request, env) {
   return null;
 }
 
+/* ==========================================================================
+   Server-Side Lossless Store Merge (mirrors client Storage.mergeStores)
+   ========================================================================== */
+
+function mergeTombstones(a, b) {
+  const out = {};
+  for (const src of [a, b]) {
+    if (!src || typeof src !== 'object') continue;
+    for (const k of Object.keys(src)) {
+      const ts = Number(src[k]) || 0;
+      if (ts > (out[k] || 0)) out[k] = ts;
+    }
+  }
+  const keys = Object.keys(out);
+  if (keys.length > 400) {
+    keys.sort((x, y) => out[y] - out[x]);
+    const trimmed = {};
+    for (const k of keys.slice(0, 400)) trimmed[k] = out[k];
+    return trimmed;
+  }
+  return out;
+}
+
+function mergeById(incomingArr, existingArr, tombstones) {
+  const map = new Map();
+  const order = [];
+  const addList = (arr, isIncoming) => {
+    if (!Array.isArray(arr)) return;
+    for (const item of arr) {
+      if (!item || !item.id) continue;
+      const delAt = tombstones && tombstones[item.id] ? Number(tombstones[item.id]) : 0;
+      const itemTs = Number(item.updatedAt) || 0;
+      if (delAt > 0 && delAt >= itemTs) continue;
+
+      if (!map.has(item.id)) {
+        map.set(item.id, { ...item });
+        order.push(item.id);
+      } else {
+        const prev = map.get(item.id);
+        const prevTs = Number(prev.updatedAt) || 0;
+        const winner = itemTs > prevTs ? item : (prevTs > itemTs ? prev : (isIncoming ? item : prev));
+        const merged = { ...prev, ...winner };
+        if (typeof prev.donePomos === 'number' || typeof item.donePomos === 'number') {
+          merged.donePomos = Math.max(Number(prev.donePomos) || 0, Number(item.donePomos) || 0);
+        }
+        if (prev.remindedKey || item.remindedKey) {
+          merged.remindedKey = (itemTs >= prevTs ? item.remindedKey : prev.remindedKey) || prev.remindedKey || item.remindedKey;
+        }
+        map.set(item.id, merged);
+      }
+    }
+  };
+  addList(incomingArr, true);
+  addList(existingArr, false);
+  return order.map((id) => map.get(id));
+}
+
+function mergeDay(incomingDay, existingDay, deletedTaskIds, incomingNewer) {
+  if (!incomingDay) return existingDay;
+  if (!existingDay) return incomingDay;
+
+  const tasks = mergeById(incomingDay.tasks || [], existingDay.tasks || [], deletedTaskIds);
+  const sessions = mergeById(incomingDay.sessions || [], existingDay.sessions || [], null);
+
+  const im = incomingDay.meals || {};
+  const em = existingDay.meals || {};
+  const meals = {};
+  for (const slot of ['breakfast', 'lunch', 'dinner']) {
+    if (im[slot] && !em[slot]) meals[slot] = { ...im[slot] };
+    else if (!im[slot] && em[slot]) meals[slot] = { ...em[slot] };
+    else if (im[slot] && em[slot]) {
+      const it = Number(im[slot].eatenAt) || 0;
+      const et = Number(em[slot].eatenAt) || 0;
+      meals[slot] = { ...(it >= et ? im[slot] : em[slot]) };
+    } else {
+      meals[slot] = null;
+    }
+  }
+
+  const ir = incomingDay.reflection || {};
+  const er = existingDay.reflection || {};
+  const reflection = {
+    energy: incomingNewer ? (ir.energy || er.energy || 4) : (er.energy || ir.energy || 4),
+    focusScore: incomingNewer ? (ir.focusScore || er.focusScore || 4) : (er.focusScore || ir.focusScore || 4)
+  };
+  for (const f of ['highlight', 'friction', 'tomorrow', 'notes']) {
+    const iv = String(ir[f] || '');
+    const ev = String(er[f] || '');
+    if (iv && !ev) reflection[f] = iv;
+    else if (!iv && ev) reflection[f] = ev;
+    else reflection[f] = incomingNewer ? iv : ev;
+  }
+
+  let lockedTaskId = incomingNewer ? (incomingDay.lockedTaskId || existingDay.lockedTaskId) : (existingDay.lockedTaskId || incomingDay.lockedTaskId);
+  if (lockedTaskId && !tasks.some((t) => t.id === lockedTaskId)) lockedTaskId = null;
+
+  return {
+    tasks,
+    lockedTaskId,
+    sessions,
+    meals,
+    reflection,
+    rolloverDismissed: Boolean(incomingDay.rolloverDismissed || existingDay.rolloverDismissed)
+  };
+}
+
+export function mergeCloudStores(incoming, existing) {
+  if (!existing || typeof existing !== 'object' || !existing.days) return incoming;
+  if (!incoming || typeof incoming !== 'object' || !incoming.days) return existing;
+
+  // Never let a demo snapshot wipe real cloud data
+  if (incoming.isDemo && !existing.isDemo) return existing;
+  if (!incoming.isDemo && existing.isDemo) return incoming;
+
+  const inTs = Number(incoming.updatedAt) || 0;
+  const exTs = Number(existing.updatedAt) || 0;
+  const incomingNewer = inTs >= exTs;
+
+  const deletedTaskIds = mergeTombstones(incoming.deletedTaskIds, existing.deletedTaskIds);
+  const deletedDishIds = mergeTombstones(incoming.deletedDishIds, existing.deletedDishIds);
+  const deletedNewsIds = mergeTombstones(incoming.deletedNewsIds, existing.deletedNewsIds);
+  const deletedEventIds = mergeTombstones(incoming.deletedEventIds, existing.deletedEventIds);
+
+  const dayKeys = new Set([...Object.keys(existing.days || {}), ...Object.keys(incoming.days || {})]);
+  const days = {};
+  for (const k of dayKeys) {
+    days[k] = mergeDay(incoming.days[k], existing.days[k], deletedTaskIds, incomingNewer);
+  }
+
+  const inSetTs = Number(incoming.settingsUpdatedAt) || inTs;
+  const exSetTs = Number(existing.settingsUpdatedAt) || exTs;
+  const settings = inSetTs >= exSetTs
+    ? { ...(existing.settings || {}), ...(incoming.settings || {}) }
+    : { ...(incoming.settings || {}), ...(existing.settings || {}) };
+
+  const inFood = incoming.food || { customDishes: [], blockedIds: [] };
+  const exFood = existing.food || { customDishes: [], blockedIds: [] };
+  const blockedIds = Array.from(new Set([...(inFood.blockedIds || []), ...(exFood.blockedIds || [])]));
+
+  return {
+    version: 2,
+    isDemo: Boolean(incoming.isDemo && existing.isDemo),
+    updatedAt: Math.max(inTs, exTs, Date.now()),
+    settingsUpdatedAt: Math.max(inSetTs, exSetTs),
+    deletedTaskIds,
+    deletedDishIds,
+    deletedNewsIds,
+    deletedEventIds,
+    settings,
+    days,
+    news: mergeById(incoming.news || [], existing.news || [], deletedNewsIds),
+    worldEvents: mergeById(incoming.worldEvents || [], existing.worldEvents || [], deletedEventIds),
+    food: {
+      customDishes: mergeById(inFood.customDishes || [], exFood.customDishes || [], deletedDishIds),
+      blockedIds
+    }
+  };
+}
+
 export async function onRequestGet(context) {
   const bindingErr = checkBindings(context.env);
   if (bindingErr) return bindingErr;
@@ -86,7 +247,6 @@ export async function onRequestGet(context) {
     const parsed = JSON.parse(raw);
     const updatedAt = Number(parsed.updatedAt) || 0;
 
-    // Fast path for 5-second polling when nothing changed remotely
     if (since > 0 && updatedAt > 0 && updatedAt <= since) {
       return jsonResponse({ ok: true, empty: false, unchanged: true, updatedAt }, 200);
     }
@@ -125,14 +285,29 @@ export async function onRequestPut(context) {
       return jsonResponse({ ok: false, code: 'INVALID_BODY', message: '无效的数据格式' }, 400);
     }
 
+    // Read existing cloud snapshot first and perform lossless merge (unless explicit forceOverwrite)
+    let finalData = body.data;
+    if (!body.forceOverwrite) {
+      try {
+        const existingRaw = await context.env.AETHER_KV.get(KV_DATA_KEY);
+        if (existingRaw) {
+          const existingParsed = JSON.parse(existingRaw);
+          if (existingParsed && existingParsed.data && typeof existingParsed.data === 'object') {
+            finalData = mergeCloudStores(body.data, existingParsed.data);
+          }
+        }
+      } catch (e) {}
+    }
+
     const updatedAt = Date.now();
+    finalData.updatedAt = updatedAt;
     const record = {
       updatedAt,
-      data: body.data
+      data: finalData
     };
 
     await context.env.AETHER_KV.put(KV_DATA_KEY, JSON.stringify(record));
-    return jsonResponse({ ok: true, updatedAt }, 200);
+    return jsonResponse({ ok: true, updatedAt, data: finalData }, 200);
   } catch (err) {
     return jsonResponse({ ok: false, code: 'WRITE_ERROR', message: '写入云端数据失败' }, 500);
   }

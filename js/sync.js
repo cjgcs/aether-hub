@@ -1,8 +1,9 @@
 /* ==========================================================================
-   AETHER HUB // Smart 5-Second Bidirectional Cloud Sync Engine
-   - Polls cloud every 5s when tab is visible using lightweight ?since=<ts>
-   - Dirty-flag auto-uploads local changes within 5s (protects KV 1,000/day free writes!)
-   - Pauses polling cleanly when tab is hidden; resumes immediately on focus
+   AETHER HUB // Safe 1-Minute Lossless Merge Cloud Sync Engine
+   - Polls cloud every 60s (1 minute) when tab is visible (avoids KV 60s propagation race)
+   - NO premature 1.5s overwrite: local edits mark dirty + show sync reminder bar
+   - Every upload executes Pull -> Lossless Merge -> Push (and server merges too!)
+   - Pauses cleanly when tab is hidden; merges safely when returning to foreground
    ========================================================================== */
 
 (function () {
@@ -11,22 +12,25 @@
   window.Aether = window.Aether || {};
 
   var SYNC_CFG_KEY = 'aether_sync_cfg_v1';
-  var POLL_INTERVAL_MS = 5000;
+  var POLL_INTERVAL_MS = 60000; // 1 minute
 
   var pollTimer = null;
-  var pushDebounce = null;
   var inFlight = false;
   var isDirty = false;
-  var pendingStore = null;
+  var pendingChanges = 0;
+  var autoSyncEnabled = true;
 
   var statusListener = function () {};
   var remoteUpdateListener = function () {};
+  var localStoreProvider = function () { return null; };
 
   var state = {
     status: 'local', // 'local' | 'syncing' | 'synced' | 'error'
     lastSyncAt: 0,
     lastError: '',
-    polling: false
+    polling: false,
+    dirty: false,
+    pendingChanges: 0
   };
 
   function isCloudCapable() {
@@ -53,18 +57,24 @@
     try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
   }
 
-  function clearConfig() {
-    stopAutoSync();
-    isDirty = false;
-    pendingStore = null;
-    saveConfig({ enabled: false, passphrase: '', lastSyncAt: 0 });
-    setStatus('local', '');
+  function emitStatus() {
+    state.dirty = isDirty;
+    state.pendingChanges = pendingChanges;
+    statusListener(Object.assign({}, state, { enabled: loadConfig().enabled }));
   }
 
   function setStatus(nextStatus, errMsg) {
     state.status = nextStatus;
     state.lastError = errMsg || '';
-    statusListener(Object.assign({}, state, { enabled: loadConfig().enabled }));
+    emitStatus();
+  }
+
+  function clearConfig() {
+    stopAutoSync();
+    isDirty = false;
+    pendingChanges = 0;
+    saveConfig({ enabled: false, passphrase: '', lastSyncAt: 0 });
+    setStatus('local', '');
   }
 
   function apiRequest(path, method, passphrase, bodyObj) {
@@ -103,7 +113,7 @@
     if (!pass || !isCloudCapable()) return Promise.resolve({ skipped: true });
 
     var query = (sinceTs && sinceTs > 0) ? ('?since=' + encodeURIComponent(String(sinceTs))) : '';
-    var showSpinner = !sinceTs; // silent background poll avoids UI flicker every 5s
+    var showSpinner = !sinceTs;
     if (showSpinner) setStatus('syncing', '');
 
     return apiRequest('/api/sync' + query, 'GET', pass).then(function (res) {
@@ -118,62 +128,73 @@
     });
   }
 
+  // Safe Pull -> Lossless Merge -> Push (guarantees adding new tasks NEVER wipes cloud tasks!)
   function pushNow(storeObj, passphraseOverride) {
     var cfg = loadConfig();
     var pass = passphraseOverride !== undefined ? passphraseOverride : cfg.passphrase;
     if (!pass || !isCloudCapable()) return Promise.resolve({ skipped: true });
 
-    isDirty = false;
-    pendingStore = null;
+    var localSnapshot = storeObj || localStoreProvider();
+    if (!localSnapshot) return Promise.resolve({ skipped: true });
+
+    var changesBeforePush = pendingChanges;
     setStatus('syncing', '');
 
-    return apiRequest('/api/sync', 'PUT', pass, { data: storeObj }).then(function (res) {
+    // Step 1: Pull current cloud record first (silent) so we merge locally before writing
+    return apiRequest('/api/sync', 'GET', pass).then(function (remoteRes) {
+      var payloadToPush = localSnapshot;
+      if (remoteRes && !remoteRes.empty && remoteRes.data && window.Aether.Storage && typeof window.Aether.Storage.mergeStores === 'function') {
+        payloadToPush = window.Aether.Storage.mergeStores(localSnapshot, remoteRes.data);
+      }
+      // Step 2: PUT merged payload (server also runs lossless merge against KV!)
+      return apiRequest('/api/sync', 'PUT', pass, { data: payloadToPush });
+    }).then(function (res) {
       var ts = res.updatedAt || Date.now();
       saveConfig({ enabled: true, passphrase: pass, lastSyncAt: ts });
       state.lastSyncAt = ts;
+      // Only clear dirty flag if user didn't make brand-new edits while this request was in flight
+      if (pendingChanges <= changesBeforePush) {
+        isDirty = false;
+        pendingChanges = 0;
+      }
       setStatus('synced', '');
+      if (res && res.data) {
+        remoteUpdateListener({ ok: true, empty: false, unchanged: false, updatedAt: ts, data: res.data, fromPushMerge: true });
+      }
       return res;
     }).catch(function (err) {
       isDirty = true;
-      pendingStore = storeObj;
       setStatus('error', err.message);
       throw err;
     });
   }
 
-  function schedulePush(storeObj) {
+  // Mark local changes as dirty (NO 1.5s auto-overwrite! Waits for user click or 1-minute merge cycle)
+  function markDirty() {
     var cfg = loadConfig();
     if (!cfg.enabled || !cfg.passphrase || !isCloudCapable()) return;
     isDirty = true;
-    pendingStore = storeObj;
-
-    // Fast debounce (1.5s after edit) so changes upload promptly without spamming per keystroke
-    if (pushDebounce) clearTimeout(pushDebounce);
-    pushDebounce = setTimeout(function () {
-      if (isDirty && pendingStore && !inFlight) {
-        runCycle();
-      }
-    }, 1500);
+    pendingChanges += 1;
+    emitStatus();
   }
 
-  function runCycle() {
+  function runCycle(forceSync) {
     var cfg = loadConfig();
-    if (!cfg.enabled || !cfg.passphrase || !isCloudCapable()) return;
-    if (inFlight) return;
+    if (!cfg.enabled || !cfg.passphrase || !isCloudCapable()) return Promise.resolve({ skipped: true });
+    if (inFlight) return Promise.resolve({ busy: true });
 
     inFlight = true;
 
-    // Priority 1: If local has unsaved changes, upload first (only writes KV when dirty!)
-    if (isDirty && pendingStore) {
-      var toUpload = pendingStore;
-      pushNow(toUpload, cfg.passphrase)
+    // Priority 1: If local has unsynced edits and (manual click OR 1-min auto-sync enabled), Pull -> Merge -> Push
+    if (isDirty && (forceSync || autoSyncEnabled)) {
+      var latest = localStoreProvider();
+      return pushNow(latest, cfg.passphrase)
         .catch(function () {})
         .finally(function () { inFlight = false; });
-      return;
     }
 
-    // Priority 2: Otherwise lightweight 5s check for remote updates (?since=lastSyncAt)
-    pull(cfg.passphrase, cfg.lastSyncAt || state.lastSyncAt || 0)
+    // Priority 2: Otherwise lightweight 1-minute check for remote updates (?since=lastSyncAt)
+    return pull(cfg.passphrase, cfg.lastSyncAt || state.lastSyncAt || 0)
       .then(function (res) {
         if (res && !res.skipped && !res.empty && !res.unchanged && res.data) {
           remoteUpdateListener(res);
@@ -185,21 +206,22 @@
 
   function startAutoSync() {
     stopAutoSync();
+    autoSyncEnabled = true;
     var cfg = loadConfig();
     if (!cfg.enabled || !cfg.passphrase || !isCloudCapable()) return;
     state.polling = true;
     pollTimer = setInterval(function () {
       if (document.visibilityState === 'hidden') return;
-      runCycle();
+      runCycle(false);
     }, POLL_INTERVAL_MS);
   }
 
   function stopAutoSync() {
+    autoSyncEnabled = false;
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     state.polling = false;
   }
 
-  // Send reminder email through Cloudflare Pages Function (/api/notify-email)
   function sendReminderEmail(payload, passphraseOverride) {
     var cfg = loadConfig();
     var pass = passphraseOverride !== undefined ? passphraseOverride : cfg.passphrase;
@@ -209,13 +231,13 @@
     return apiRequest('/api/notify-email', 'POST', pass, payload);
   }
 
-  // Resume instant sync when user switches back to this tab / opens PWA on phone
+  // Safely pull & merge when returning to foreground (does not wipe unsynced local edits!)
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         var cfg = loadConfig();
         if (cfg.enabled && cfg.passphrase && isCloudCapable()) {
-          runCycle();
+          runCycle(false);
         }
       }
     });
@@ -228,11 +250,16 @@
     clearConfig: clearConfig,
     pull: pull,
     pushNow: pushNow,
-    schedulePush: schedulePush,
+    markDirty: markDirty,
+    schedulePush: markDirty, // backward-compatible alias
+    syncNow: function () { return runCycle(true); },
     startAutoSync: startAutoSync,
     stopAutoSync: stopAutoSync,
     sendReminderEmail: sendReminderEmail,
-    getState: function () { return Object.assign({}, state, { enabled: loadConfig().enabled }); },
+    setLocalStoreProvider: function (fn) { localStoreProvider = fn || function () { return null; }; },
+    getState: function () {
+      return Object.assign({}, state, { enabled: loadConfig().enabled, dirty: isDirty, pendingChanges: pendingChanges });
+    },
     onStatusChange: function (fn) { statusListener = fn || function () {}; },
     onRemoteUpdate: function (fn) { remoteUpdateListener = fn || function () {}; }
   };
