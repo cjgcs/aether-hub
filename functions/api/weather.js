@@ -1,10 +1,10 @@
 /* ==========================================================================
-   AETHER HUB // Cloudflare Pages Function: Real-Time Weather & City Search
+   AETHER HUB // Cloudflare Pages Function: Real-Time Weather, AQI & City Search
    Route:
-     GET /api/weather                       -> Auto IP geo (request.cf) + 24h & 8-day forecast
+     GET /api/weather                       -> Auto IP geo (request.cf) + 24h & 8-day + AQI + Sun
      GET /api/weather?lat=..&lon=..&city=.. -> Explicit city forecast (15m edge cache)
      GET /api/weather?q=上海                 -> Bilingual city geocoding search
-   Zero API Key required: races Open-Meteo + MET Norway (api.met.no) in parallel!
+   Zero API Key required: races Open-Meteo + MET Norway (api.met.no) + Open-Meteo Air Quality!
    ========================================================================== */
 
 const CN_CITY_ALIASES = {
@@ -71,7 +71,7 @@ async function fetchJsonWithTimeout(url, timeoutMs = 6000, extraHeaders = {}) {
       signal: controller.signal,
       headers: Object.assign({
         'Accept': 'application/json',
-        'User-Agent': 'AetherHub-Weather/1.0 (https://kb.033330.xyz)'
+        'User-Agent': 'AetherHub-Weather/1.1 (https://kb.033330.xyz)'
       }, extraHeaders)
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -89,6 +89,41 @@ function translateCityName(raw) {
 
 function normalizeAdminKey(s) {
   return String(s || '').trim().replace(/(省|市|自治区|特别行政区)$/g, '').toLowerCase();
+}
+
+function estimateTzOffsetHours(lat, lon) {
+  if (lat >= 18 && lat <= 54 && lon >= 73 && lon <= 135) return 8;
+  return Math.max(-12, Math.min(14, Math.round(lon / 15)));
+}
+
+// NOAA solar geometry calculation for accurate sunrise/sunset HH:MM when provider omits them
+function computeSunTimes(dateStr, lat, lon, tzOffsetH) {
+  const parts = String(dateStr || '').split('-');
+  const y = Number(parts[0]) || 2026;
+  const m = Number(parts[1]) || 1;
+  const d = Number(parts[2]) || 1;
+  const startOfYear = Date.UTC(y, 0, 0);
+  const curDay = Date.UTC(y, m - 1, d);
+  const dayOfYear = Math.floor((curDay - startOfYear) / 86400000);
+
+  const rad = Math.PI / 180;
+  const gamma = (2 * Math.PI / 365) * (dayOfYear - 1);
+  const eqtime = 229.18 * (0.000075 + 0.001868 * Math.cos(gamma) - 0.032077 * Math.sin(gamma) - 0.014615 * Math.cos(2 * gamma) - 0.040849 * Math.sin(2 * gamma));
+  const decl = 0.006918 - 0.399912 * Math.cos(gamma) + 0.070257 * Math.sin(gamma) - 0.006758 * Math.cos(2 * gamma) + 0.000907 * Math.sin(2 * gamma) - 0.002697 * Math.cos(3 * gamma) + 0.00148 * Math.sin(3 * gamma);
+
+  const latRad = lat * rad;
+  const cosHa = (Math.cos(90.833 * rad) / (Math.cos(latRad) * Math.cos(decl))) - Math.tan(latRad) * Math.tan(decl);
+  const clamped = Math.max(-1, Math.min(1, cosHa));
+  const haDeg = Math.acos(clamped) / rad;
+
+  const sunriseMin = 720 - 4 * (lon + haDeg) - eqtime + tzOffsetH * 60;
+  const sunsetMin = 720 - 4 * (lon - haDeg) - eqtime + tzOffsetH * 60;
+
+  const fmtMin = (mins) => {
+    const norm = ((Math.round(mins) % 1440) + 1440) % 1440;
+    return pad2(Math.floor(norm / 60)) + ':' + pad2(norm % 60);
+  };
+  return { sunrise: fmtMin(sunriseMin), sunset: fmtMin(sunsetMin) };
 }
 
 async function handleCitySearch(query) {
@@ -122,7 +157,6 @@ async function handleCitySearch(query) {
     }
   } catch (e) {}
 
-  // Deduplicate both by coordinate proximity AND by same (name + admin/country)
   const merged = [];
   const pushUnique = (item) => {
     if (!Number.isFinite(item.lat) || !Number.isFinite(item.lon)) return;
@@ -174,7 +208,6 @@ async function resolveLocation(request, url) {
     }
   }
 
-  // Auto IP detection via Cloudflare Edge request.cf
   const cf = request && request.cf ? request.cf : null;
   if (cf && cf.latitude && cf.longitude) {
     const lat = Number(cf.latitude);
@@ -191,7 +224,6 @@ async function resolveLocation(request, url) {
     }
   }
 
-  // Fallback for local Node dev preview (without Cloudflare request.cf)
   try {
     const geo = await fetchJsonWithTimeout('https://ipwho.is/', 2200);
     if (geo && geo.success && Number.isFinite(Number(geo.latitude)) && Number.isFinite(Number(geo.longitude))) {
@@ -209,6 +241,12 @@ async function resolveLocation(request, url) {
   return { name: '上海', admin: '上海市', country: '中国', lat: 31.2304, lon: 121.4737, auto: true };
 }
 
+function extractHHMM(isoStr) {
+  if (!isoStr) return '';
+  const idx = String(isoStr).indexOf('T');
+  return idx >= 0 ? String(isoStr).slice(idx + 1, idx + 6) : String(isoStr).slice(0, 5);
+}
+
 function normalizeOpenMeteo(data, location) {
   const cur = data.current || {};
   const hourlyRaw = data.hourly || {};
@@ -218,6 +256,8 @@ function normalizeOpenMeteo(data, location) {
   const hTemps = Array.isArray(hourlyRaw.temperature_2m) ? hourlyRaw.temperature_2m : [];
   const hCodes = Array.isArray(hourlyRaw.weather_code) ? hourlyRaw.weather_code : [];
   const hPrecs = Array.isArray(hourlyRaw.precipitation_probability) ? hourlyRaw.precipitation_probability : [];
+  const hUvs = Array.isArray(hourlyRaw.uv_index) ? hourlyRaw.uv_index : [];
+  const hWinds = Array.isArray(hourlyRaw.wind_speed_10m) ? hourlyRaw.wind_speed_10m : [];
 
   const todayStr = (cur.time && String(cur.time).slice(0, 10)) || (dailyRaw.time && dailyRaw.time[0]) || '';
   const hourly = [];
@@ -230,7 +270,9 @@ function normalizeOpenMeteo(data, location) {
         time: pad2(hh) + ':00',
         temp: Number(hTemps[i]),
         code: Number(hCodes[i]) || 0,
-        precipProb: Number(hPrecs[i]) || 0
+        precipProb: Number(hPrecs[i]) || 0,
+        uv: Math.round((Number(hUvs[i]) || 0) * 10) / 10,
+        windSpeed: Math.round(Number(hWinds[i]) || 0)
       });
     }
   }
@@ -244,7 +286,9 @@ function normalizeOpenMeteo(data, location) {
         time: pad2(hh) + ':00',
         temp: Number(hTemps[i]),
         code: Number(hCodes[i]) || 0,
-        precipProb: Number(hPrecs[i]) || 0
+        precipProb: Number(hPrecs[i]) || 0,
+        uv: Math.round((Number(hUvs[i]) || 0) * 10) / 10,
+        windSpeed: Math.round(Number(hWinds[i]) || 0)
       });
     }
   }
@@ -255,17 +299,42 @@ function normalizeOpenMeteo(data, location) {
   const dCodes = Array.isArray(dailyRaw.weather_code) ? dailyRaw.weather_code : [];
   const dPrec = Array.isArray(dailyRaw.precipitation_probability_max) ? dailyRaw.precipitation_probability_max : [];
   const dWind = Array.isArray(dailyRaw.wind_speed_10m_max) ? dailyRaw.wind_speed_10m_max : [];
+  const dWindDir = Array.isArray(dailyRaw.wind_direction_10m_dominant) ? dailyRaw.wind_direction_10m_dominant : [];
+  const dUvMax = Array.isArray(dailyRaw.uv_index_max) ? dailyRaw.uv_index_max : [];
+  const dSunrise = Array.isArray(dailyRaw.sunrise) ? dailyRaw.sunrise : [];
+  const dSunset = Array.isArray(dailyRaw.sunset) ? dailyRaw.sunset : [];
 
-  const daily = dTimes.map((date, idx) => ({
-    date,
-    high: Math.round(Number(dMax[idx]) * 10) / 10,
-    low: Math.round(Number(dMin[idx]) * 10) / 10,
-    code: Number(dCodes[idx]) || 0,
-    precipProb: Number(dPrec[idx]) || 0,
-    windMax: Math.round(Number(dWind[idx]) || 0)
-  }));
+  const tzOffsetH = estimateTzOffsetHours(location.lat, location.lon);
+  const daily = dTimes.map((date, idx) => {
+    const sunFallback = computeSunTimes(date, location.lat, location.lon, tzOffsetH);
+    return {
+      date,
+      high: Math.round(Number(dMax[idx]) * 10) / 10,
+      low: Math.round(Number(dMin[idx]) * 10) / 10,
+      code: Number(dCodes[idx]) || 0,
+      precipProb: Number(dPrec[idx]) || 0,
+      windMax: Math.round(Number(dWind[idx]) || 0),
+      windDir: Math.round(Number(dWindDir[idx]) || 0),
+      uvMax: Math.round((Number(dUvMax[idx]) || 0) * 10) / 10,
+      sunrise: extractHHMM(dSunrise[idx]) || sunFallback.sunrise,
+      sunset: extractHHMM(dSunset[idx]) || sunFallback.sunset
+    };
+  });
 
-  const todayItem = daily[0] || { date: todayStr, high: Number(cur.temperature_2m) || 20, low: Number(cur.temperature_2m) || 12, code: Number(cur.weather_code) || 0, precipProb: 0 };
+  const curHour = cur.time && String(cur.time).length >= 13 ? Number(String(cur.time).slice(11, 13)) : 12;
+  const curHourEntry = hourly.find((x) => x.hour === curHour);
+  const todayItem = daily[0] || {
+    date: todayStr,
+    high: Number(cur.temperature_2m) || 20,
+    low: Number(cur.temperature_2m) || 12,
+    code: Number(cur.weather_code) || 0,
+    precipProb: 0,
+    windMax: Math.round(Number(cur.wind_speed_10m) || 0),
+    windDir: Math.round(Number(cur.wind_direction_10m) || 0),
+    uvMax: 3,
+    sunrise: computeSunTimes(todayStr, location.lat, location.lon, tzOffsetH).sunrise,
+    sunset: computeSunTimes(todayStr, location.lat, location.lon, tzOffsetH).sunset
+  };
 
   return {
     ok: true,
@@ -278,6 +347,10 @@ function normalizeOpenMeteo(data, location) {
       feelsLike: Math.round(Number(cur.apparent_temperature) * 10) / 10,
       humidity: Math.round(Number(cur.relative_humidity_2m) || 0),
       windSpeed: Math.round(Number(cur.wind_speed_10m) || 0),
+      windDir: Math.round(Number(cur.wind_direction_10m) || 0),
+      pressure: Math.round(Number(cur.surface_pressure) || 1013),
+      cloudCover: Math.round(Number(cur.cloud_cover) || 0),
+      uvIndex: curHourEntry ? curHourEntry.uv : Math.round((todayItem.uvMax * (cur.is_day === 0 ? 0 : 0.6)) * 10) / 10,
       code: Number(cur.weather_code) || 0,
       isDay: cur.is_day === 0 ? 0 : 1,
       time: cur.time || ''
@@ -303,12 +376,6 @@ function metSymbolToWmo(sym) {
   if (s.startsWith('partlycloudy')) return 2;
   if (s.startsWith('cloudy')) return 3;
   return 2;
-}
-
-function estimateTzOffsetHours(lat, lon) {
-  // Mainland China, HK, Macau, Taiwan all use UTC+8
-  if (lat >= 18 && lat <= 54 && lon >= 73 && lon <= 135) return 8;
-  return Math.max(-12, Math.min(14, Math.round(lon / 15)));
 }
 
 function normalizeMetNo(raw, location) {
@@ -338,14 +405,27 @@ function normalizeMetNo(raw, location) {
       (n6 && n6.details && Number(n6.details.precipitation_amount)) || 0;
     const locT = toLocal(entry.time);
     const windKmh = Math.round((Number(inst.wind_speed) || 0) * 3.6);
+    const windDir = Math.round(Number(inst.wind_from_direction) || 0);
+    const pressure = Math.round(Number(inst.air_pressure_at_sea_level) || 1013);
+    const cloudCover = Math.round(Number(inst.cloud_area_fraction) || 0);
     const code = metSymbolToWmo(sym);
     const precipProb = precipMm > 0 ? Math.min(95, Math.round(30 + precipMm * 25)) : (code >= 51 ? 55 : 5);
+    // Estimate UV index from solar noon + cloud cover if not provided
+    const solarFactor = Math.max(0, Math.sin(((locT.hour - 6) / 12) * Math.PI));
+    const latFactor = Math.max(0.35, Math.cos((Math.abs(location.lat) * Math.PI) / 180));
+    const estUv = Number.isFinite(Number(inst.ultraviolet_index_clear_sky))
+      ? Math.round(Number(inst.ultraviolet_index_clear_sky) * (1 - cloudCover * 0.004) * 10) / 10
+      : Math.round(solarFactor * latFactor * 7.5 * (1 - cloudCover * 0.005) * 10) / 10;
     return {
       date: locT.date,
       hour: locT.hour,
       temp: Number(inst.air_temperature),
       humidity: Math.round(Number(inst.relative_humidity) || 0),
       windKmh,
+      windDir,
+      pressure,
+      cloudCover,
+      uv: Math.max(0, estUv),
       code,
       precipProb
     };
@@ -354,19 +434,10 @@ function normalizeMetNo(raw, location) {
   const first = parsed[0];
   const todayStr = first.date;
 
-  // Build 24h hourly curve for today (00:00 - 23:00), filling earlier past hours gracefully from next day's matching hour or smooth baseline
   const byHour = {};
-  parsed.forEach((p) => {
-    if (p.date === todayStr && byHour[p.hour] === undefined) {
-      byHour[p.hour] = p;
-    }
-  });
+  parsed.forEach((p) => { if (p.date === todayStr && byHour[p.hour] === undefined) byHour[p.hour] = p; });
   const nextDayByHour = {};
-  parsed.forEach((p) => {
-    if (p.date !== todayStr && nextDayByHour[p.hour] === undefined) {
-      nextDayByHour[p.hour] = p;
-    }
-  });
+  parsed.forEach((p) => { if (p.date !== todayStr && nextDayByHour[p.hour] === undefined) nextDayByHour[p.hour] = p; });
 
   const hourly = [];
   for (let h = 0; h < 24; h++) {
@@ -376,11 +447,12 @@ function normalizeMetNo(raw, location) {
       time: pad2(h) + ':00',
       temp: Math.round(src.temp * 10) / 10,
       code: src.code,
-      precipProb: src.precipProb
+      precipProb: src.precipProb,
+      uv: src.uv,
+      windSpeed: src.windKmh
     });
   }
 
-  // Group into daily buckets (up to 8 days: Today .. +7 days)
   const dayMap = new Map();
   parsed.forEach((p) => {
     if (!dayMap.has(p.date)) {
@@ -391,35 +463,45 @@ function normalizeMetNo(raw, location) {
         code: p.code,
         middayCode: null,
         precipProb: p.precipProb,
-        windMax: p.windKmh
+        windMax: p.windKmh,
+        windDir: p.windDir,
+        uvMax: p.uv
       });
     }
     const bucket = dayMap.get(p.date);
     if (p.temp > bucket.high) bucket.high = p.temp;
     if (p.temp < bucket.low) bucket.low = p.temp;
     if (p.precipProb > bucket.precipProb) bucket.precipProb = p.precipProb;
-    if (p.windKmh > bucket.windMax) bucket.windMax = p.windKmh;
+    if (p.windKmh > bucket.windMax) { bucket.windMax = p.windKmh; bucket.windDir = p.windDir; }
+    if (p.uv > bucket.uvMax) bucket.uvMax = p.uv;
     if (p.hour >= 11 && p.hour <= 15 && bucket.middayCode === null) bucket.middayCode = p.code;
     if (p.code >= 51 && bucket.code < 51) bucket.code = p.code;
   });
 
-  const daily = Array.from(dayMap.values()).slice(0, 8).map((b) => ({
-    date: b.date,
-    high: Math.round(b.high * 10) / 10,
-    low: Math.round(b.low * 10) / 10,
-    code: b.code >= 51 ? b.code : (b.middayCode !== null ? b.middayCode : b.code),
-    precipProb: b.precipProb,
-    windMax: b.windMax
-  }));
+  const daily = Array.from(dayMap.values()).slice(0, 8).map((b) => {
+    const sun = computeSunTimes(b.date, location.lat, location.lon, tzOffsetH);
+    return {
+      date: b.date,
+      high: Math.round(b.high * 10) / 10,
+      low: Math.round(b.low * 10) / 10,
+      code: b.code >= 51 ? b.code : (b.middayCode !== null ? b.middayCode : b.code),
+      precipProb: b.precipProb,
+      windMax: b.windMax,
+      windDir: b.windDir,
+      uvMax: Math.round(b.uvMax * 10) / 10,
+      sunrise: sun.sunrise,
+      sunset: sun.sunset
+    };
+  });
 
-  // Ensure today's high/low reflects the full 24h curve
   if (daily[0]) {
     const hTemps = hourly.map((x) => x.temp);
+    const hUvs = hourly.map((x) => x.uv || 0);
     daily[0].high = Math.round(Math.max(daily[0].high, ...hTemps) * 10) / 10;
     daily[0].low = Math.round(Math.min(daily[0].low, ...hTemps) * 10) / 10;
+    daily[0].uvMax = Math.round(Math.max(daily[0].uvMax, ...hUvs) * 10) / 10;
   }
 
-  // Simple wind-chill / apparent temp approximation
   const feelsLike = Math.round((first.temp - (first.windKmh > 10 ? Math.min(3, (first.windKmh - 10) * 0.12) : 0)) * 10) / 10;
 
   return {
@@ -433,6 +515,10 @@ function normalizeMetNo(raw, location) {
       feelsLike,
       humidity: first.humidity,
       windSpeed: first.windKmh,
+      windDir: first.windDir,
+      pressure: first.pressure,
+      cloudCover: first.cloudCover,
+      uvIndex: first.uv,
       code: first.code,
       isDay: (first.hour >= 6 && first.hour < 18) ? 1 : 0,
       time: first.date + 'T' + pad2(first.hour) + ':00'
@@ -448,9 +534,9 @@ async function fetchOpenMeteo(location) {
     'https://api.open-meteo.com/v1/forecast' +
     '?latitude=' + encodeURIComponent(String(location.lat)) +
     '&longitude=' + encodeURIComponent(String(location.lon)) +
-    '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m' +
-    '&hourly=temperature_2m,precipitation_probability,weather_code' +
-    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max' +
+    '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure,cloud_cover' +
+    '&hourly=temperature_2m,precipitation_probability,weather_code,uv_index,wind_speed_10m' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant,uv_index_max,sunrise,sunset' +
     '&timezone=auto&forecast_days=8';
   const raw = await fetchJsonWithTimeout(forecastUrl, 6000);
   if (!raw || !raw.current || !raw.daily) throw new Error('Malformed Open-Meteo payload');
@@ -462,6 +548,28 @@ async function fetchMetNo(location) {
     encodeURIComponent(location.lat.toFixed(4)) + '&lon=' + encodeURIComponent(location.lon.toFixed(4));
   const raw = await fetchJsonWithTimeout(url, 6000);
   return normalizeMetNo(raw, location);
+}
+
+async function fetchAirQuality(location) {
+  try {
+    const url =
+      'https://air-quality-api.open-meteo.com/v1/air-quality' +
+      '?latitude=' + encodeURIComponent(String(location.lat)) +
+      '&longitude=' + encodeURIComponent(String(location.lon)) +
+      '&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto';
+    const raw = await fetchJsonWithTimeout(url, 3800);
+    const c = raw && raw.current;
+    if (!c || c.us_aqi === undefined || c.us_aqi === null) return null;
+    return {
+      aqi: Math.round(Number(c.us_aqi) || 0),
+      pm25: Math.round((Number(c.pm2_5) || 0) * 10) / 10,
+      pm10: Math.round((Number(c.pm10) || 0) * 10) / 10,
+      o3: Math.round(Number(c.ozone) || 0),
+      no2: Math.round(Number(c.nitrogen_dioxide) || 0)
+    };
+  } catch (e) {
+    return null;
+  }
 }
 
 export async function onRequestGet(context) {
@@ -476,12 +584,12 @@ export async function onRequestGet(context) {
   const location = await resolveLocation(request, url);
 
   try {
-    // Race Open-Meteo and MET Norway in parallel -> fastest live source wins!
-    const payload = await Promise.any([
-      fetchOpenMeteo(location),
-      fetchMetNo(location)
+    const [payload, airQuality] = await Promise.all([
+      Promise.any([fetchOpenMeteo(location), fetchMetNo(location)]),
+      fetchAirQuality(location)
     ]);
-    // Avoid caching auto-IP responses publicly across different visitors
+    payload.airQuality = airQuality;
+
     const cacheHeader = location.auto ? 'private, max-age=600' : 'public, max-age=900, s-maxage=900';
     return new Response(JSON.stringify(payload), {
       status: 200,

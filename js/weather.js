@@ -1,8 +1,8 @@
 /* ==========================================================================
-   AETHER HUB // Real-Time Weather Engine (Client)
-   - Fetches from Cloudflare Edge /api/weather (IP auto-detect + city search)
+   AETHER HUB // Real-Time Weather & Rich Detail Engine (Client)
+   - Fetches from Cloudflare Edge /api/weather (IP auto-detect + AQI + Sun + Search)
    - Direct keyless Open-Meteo fallback for local file:// usage + offline cache
-   - Smooth 24h SVG temperature curve & 7-day forecast + weekly summary generator
+   - 24h SVG temperature curve, Sun Arc SVG, Wind Compass, AQI, UV & 6 Life Advisories
    ========================================================================== */
 
 (function () {
@@ -10,7 +10,7 @@
 
   window.Aether = window.Aether || {};
 
-  var CACHE_KEY = 'aether_weather_cache_v1';
+  var CACHE_KEY = 'aether_weather_cache_v2';
   var WEEKDAYS_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
   var HOT_CITIES = [
@@ -28,7 +28,6 @@
     { name: '东京', admin: '东京都', country: '日本', lat: 35.6762, lon: 139.6503 }
   ];
 
-  // WMO Weather Interpretation Codes -> Chinese label, emoji icon, category
   function decodeWmo(code, isDay) {
     var c = Number(code) || 0;
     var day = isDay === 0 ? false : true;
@@ -72,23 +71,205 @@
     return { primary: wk, sub: md };
   }
 
+  // Wind direction (degrees -> Chinese 8-point compass) + Beaufort scale
+  function describeWind(speedKmh, deg) {
+    var d = ((Number(deg) || 0) % 360 + 360) % 360;
+    var dirs = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风'];
+    var dirName = dirs[Math.round(d / 45) % 8];
+    var s = Number(speedKmh) || 0;
+    var level = 0, desc = '无风';
+    if (s < 1) { level = 0; desc = '无风'; }
+    else if (s <= 5) { level = 1; desc = '软风'; }
+    else if (s <= 11) { level = 2; desc = '轻风'; }
+    else if (s <= 19) { level = 3; desc = '微风'; }
+    else if (s <= 28) { level = 4; desc = '和风'; }
+    else if (s <= 38) { level = 5; desc = '清风'; }
+    else if (s <= 49) { level = 6; desc = '强风'; }
+    else if (s <= 61) { level = 7; desc = '疾风'; }
+    else { level = 8; desc = '大风'; }
+    return {
+      deg: Math.round(d),
+      dirName: dirName,
+      level: level,
+      levelLabel: level + '级 ' + desc,
+      speedKmh: Math.round(s)
+    };
+  }
+
+  function describeAqi(aq) {
+    if (!aq || typeof aq.aqi !== 'number') {
+      return { available: false, aqi: '--', label: '暂无监测', badge: 'muted', pct: 0, advice: '当前区域空气监测暂未返回，稍后刷新可重试。', pm25: '--', pm10: '--', o3: '--', no2: '--' };
+    }
+    var v = Math.max(0, Math.round(aq.aqi));
+    var label = '优', badge = 'good', advice = '空气清新洁净，非常适合户外运动与开窗通风。';
+    if (v <= 50) { label = '优'; badge = 'good'; advice = '空气清新洁净，非常适合户外运动与开窗通风。'; }
+    else if (v <= 100) { label = '良'; badge = 'mod'; advice = '空气质量良好，正常活动无碍，极少数敏感人群适度减少剧烈运动。'; }
+    else if (v <= 150) { label = '轻度污染'; badge = 'warn'; advice = '易感人群建议减少长时间户外高强度运动，外出可佩戴口罩。'; }
+    else if (v <= 200) { label = '中度污染'; badge = 'poor'; advice = '建议减少户外活动并关闭迎风窗户，外出佩戴防护口罩。'; }
+    else { label = '重度污染'; badge = 'bad'; advice = '尽量留在室内并开启空气净化器，避免户外停留。'; }
+    return {
+      available: true,
+      aqi: v,
+      label: label,
+      badge: badge,
+      pct: Math.min(100, Math.round((v / 250) * 100)),
+      advice: advice,
+      pm25: aq.pm25,
+      pm10: aq.pm10,
+      o3: aq.o3,
+      no2: aq.no2
+    };
+  }
+
+  function describeUv(uv) {
+    var v = Math.max(0, Number(uv) || 0);
+    var label = '弱', badge = 'good', advice = '紫外线较弱，无需特别防晒。';
+    if (v < 3) { label = '弱'; badge = 'good'; advice = '紫外线较弱，日常通勤无需特别防晒。'; }
+    else if (v < 6) { label = '中等'; badge = 'mod'; advice = '午间户外建议涂抹 SPF15+ 防晒霜或佩戴遮阳帽。'; }
+    else if (v < 8) { label = '强'; badge = 'warn'; advice = '10:00–16:00 避免暴晒，建议 SPF30+ 防晒与墨镜。'; }
+    else if (v < 11) { label = '很强'; badge = 'poor'; advice = '日照强烈，务必做好物理遮阳与高倍防晒。'; }
+    else { label = '极强'; badge = 'bad'; advice = '紫外线极强，尽量减少正午户外暴露。'; }
+    return {
+      value: Math.round(v * 10) / 10,
+      label: label,
+      badge: badge,
+      pct: Math.min(100, Math.round((v / 11) * 100)),
+      advice: advice
+    };
+  }
+
+  function parseMinFromHHMM(str) {
+    var parts = String(str || '').split(':');
+    if (parts.length < 2) return null;
+    var h = Number(parts[0]), m = Number(parts[1]);
+    if (isNaN(h) || isNaN(m)) return null;
+    return h * 60 + m;
+  }
+
+  function buildSunArcSvg(sunrise, sunset, curTimeStr) {
+    var sr = parseMinFromHHMM(sunrise) || 390; // 06:30
+    var ss = parseMinFromHHMM(sunset) || 1050; // 17:30
+    var dur = Math.max(60, ss - sr);
+    var durH = Math.floor(dur / 60);
+    var durM = dur % 60;
+
+    var nowM = null;
+    if (curTimeStr && String(curTimeStr).indexOf('T') >= 0) {
+      nowM = parseMinFromHHMM(String(curTimeStr).split('T')[1].slice(0, 5));
+    }
+    if (nowM === null) {
+      var nd = new Date();
+      nowM = nd.getHours() * 60 + nd.getMinutes();
+    }
+
+    var progress = (nowM - sr) / dur;
+    var isDaytime = progress >= 0 && progress <= 1;
+    var t = Math.max(0, Math.min(1, progress));
+
+    // Quadratic Bezier arc from (24, 72) via control (130, -14) to (236, 72)
+    var x0 = 24, y0 = 72, cx = 130, cy = -14, x1 = 236, y1 = 72;
+    var sunX = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1;
+    var sunY = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1;
+
+    var statusText = isDaytime
+      ? ('昼长 ' + durH + '小时' + durM + '分 · 已日照 ' + Math.round(t * 100) + '%')
+      : ('昼长 ' + durH + '小时' + durM + '分 · 当前夜间');
+
+    var svg =
+      '<svg class="wx-sun-svg" viewBox="0 0 260 90" role="img" aria-label="日出日落轨迹">' +
+        '<line class="wx-sun-horizon" x1="12" y1="72" x2="248" y2="72" />' +
+        '<path class="wx-sun-track" d="M 24 72 Q 130 -14 236 72" fill="none" />' +
+        '<circle class="wx-sun-end" cx="24" cy="72" r="3.2" />' +
+        '<circle class="wx-sun-end" cx="236" cy="72" r="3.2" />' +
+        (isDaytime
+          ? '<circle class="wx-sun-glow" cx="' + sunX.toFixed(1) + '" cy="' + sunY.toFixed(1) + '" r="10" />' +
+            '<circle class="wx-sun-dot" cx="' + sunX.toFixed(1) + '" cy="' + sunY.toFixed(1) + '" r="5" />'
+          : '<circle class="wx-sun-night" cx="' + (progress < 0 ? 24 : 236) + '" cy="72" r="4.5" />') +
+        '<text class="wx-sun-lbl" x="24" y="86" text-anchor="middle">日出 ' + (sunrise || '06:30') + '</text>' +
+        '<text class="wx-sun-lbl" x="236" y="86" text-anchor="middle">日落 ' + (sunset || '17:30') + '</text>' +
+      '</svg>';
+
+    return { svg: svg, durationText: statusText };
+  }
+
+  function generateLifeAdvice(data) {
+    var cur = data.current || {};
+    var today = data.today || (data.daily && data.daily[0]) || {};
+    var daily = Array.isArray(data.daily) ? data.daily : [];
+    var feels = Number(cur.feelsLike !== undefined ? cur.feelsLike : cur.temp) || 15;
+    var swing = Math.round((Number(today.high) || feels) - (Number(today.low) || feels));
+    var wind = describeWind(cur.windSpeed, cur.windDir);
+    var aq = describeAqi(data.airQuality);
+    var uv = describeUv(today.uvMax || cur.uvIndex || 0);
+    var rainProb = Number(today.precipProb) || 0;
+    var rainyNow = isRainyCode(today.code) || isRainyCode(cur.code);
+    var snowyNow = isSnowyCode(today.code) || isSnowyCode(cur.code);
+
+    // 1. Dressing
+    var clothLevel = '舒适', clothColor = 'blue', clothText = '';
+    if (feels <= 4) { clothLevel = '寒冷保暖'; clothColor = 'blue'; clothText = '气温偏低，建议羽绒服/厚棉服+围巾，早晚注意防寒。'; }
+    else if (feels <= 12) { clothLevel = '微冷添衣'; clothColor = 'blue'; clothText = '建议毛衣/卫衣外搭风衣或夹克' + (swing >= 9 ? '，昼夜温差达 ' + swing + '°C 宜洋葱式叠穿。' : '，保暖轻便。'); }
+    else if (feels <= 20) { clothLevel = '春秋舒适'; clothColor = 'green'; clothText = '薄外套、针织衫或长袖衬衫最合适' + (swing >= 9 ? '，晚间降温注意备件外搭。' : '，体感怡人。'); }
+    else if (feels <= 27) { clothLevel = '清爽轻薄'; clothColor = 'yellow'; clothText = '短袖、薄长裤等透气衣物为主，室内空调房可备薄开衫。'; }
+    else { clothLevel = '防暑清凉'; clothColor = 'red'; clothText = '天气炎热，优选浅色速干轻薄着装并注意及时补水。'; }
+
+    // 2. Umbrella / Commute
+    var umbLevel = '无需带伞', umbColor = 'green', umbText = '今日降水概率较低（' + Math.round(rainProb) + '%），正常轻装出行即可。';
+    if (snowyNow) { umbLevel = '防雪防滑'; umbColor = 'blue'; umbText = '预计有降雪，外出请穿防滑鞋并预留通勤余量。'; }
+    else if (rainyNow || rainProb >= 55) { umbLevel = '记得带伞'; umbColor = 'red'; umbText = '今日降水概率 ' + Math.round(rainProb) + '%，建议随身携带雨具并注意路面湿滑。'; }
+    else if (rainProb >= 30) { umbLevel = '备折叠伞'; umbColor = 'yellow'; umbText = '局地偶有小雨可能（' + Math.round(rainProb) + '%），包里放把轻便伞更稳妥。'; }
+
+    // 3. UV Protection
+    var uvColor = uv.badge === 'good' ? 'green' : (uv.badge === 'mod' ? 'yellow' : 'red');
+
+    // 4. Outdoor Sport
+    var sportLevel = '适宜运动', sportColor = 'green', sportText = '温湿度与空气条件良好，适合跑步、骑行或晚间散步。';
+    if (aq.available && aq.aqi > 150) { sportLevel = '改至室内'; sportColor = 'red'; sportText = '空气污染较重（AQI ' + aq.aqi + '），建议改在室内拉伸或力量训练。'; }
+    else if (rainyNow || snowyNow || rainProb >= 60) { sportLevel = '室内锻炼'; sportColor = 'yellow'; sportText = '户外有降水影响，推荐室内有氧或核心训练。'; }
+    else if (wind.level >= 6 || feels < 0 || feels > 33) { sportLevel = '注意强度'; sportColor = 'yellow'; sportText = '户外风大或温度偏极端，运动请做好热身并缩短单次暴露时间。'; }
+
+    // 5. Car Wash (checks today + next 2 days)
+    var next3Rain = daily.slice(0, 3).some(function (d) { return isRainyCode(d.code) || isSnowyCode(d.code) || (d.precipProb || 0) >= 50; });
+    var carLevel = next3Rain ? '暂缓洗车' : '适宜洗车';
+    var carColor = next3Rain ? 'yellow' : 'green';
+    var carText = next3Rain ? '未来 3 天内有降水预报，洗车后易沾泥水，建议雨过后再洗。' : '未来 3 天基本无雨，洗车后车身可保持较长时间洁净。';
+
+    // 6. Comfort & Ventilation
+    var hum = Number(cur.humidity) || 50;
+    var ventLevel = '适宜通风', ventColor = 'teal', ventText = '';
+    if (aq.available && aq.aqi > 120) { ventLevel = '少开窗'; ventColor = 'red'; ventText = '室外颗粒物偏高，建议关闭门窗并开启空气净化。'; }
+    else if (hum >= 80) { ventLevel = '偏湿防潮'; ventColor = 'blue'; ventText = '湿度 ' + hum + '% 偏潮湿，午间短时通风或适当除湿更舒适。'; }
+    else if (hum <= 30) { ventLevel = '偏干补水'; ventColor = 'yellow'; ventText = '湿度仅 ' + hum + '% 较干燥，注意多喝水、室内可开启加湿。'; }
+    else { ventLevel = '舒适通风'; ventColor = 'green'; ventText = '湿度 ' + hum + '% 适宜，' + wind.dirName + ' ' + wind.levelLabel + '，非常适合开窗换气。'; }
+
+    return [
+      { icon: '👕', title: '穿衣建议', badge: clothLevel, color: clothColor, text: clothText },
+      { icon: '☂️', title: '出行带伞', badge: umbLevel, color: umbColor, text: umbText },
+      { icon: '🕶️', title: '紫外线防晒', badge: uv.label + ' (UV ' + uv.value + ')', color: uvColor, text: uv.advice },
+      { icon: '🏃', title: '户外运动', badge: sportLevel, color: sportColor, text: sportText },
+      { icon: '🚗', title: '洗车指数', badge: carLevel, color: carColor, text: carText },
+      { icon: '🪟', title: '舒适与通风', badge: ventLevel, color: ventColor, text: ventText }
+    ];
+  }
+
   function buildFallbackData() {
     var now = new Date();
     var baseDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
     var toKey = function (d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
     var curve = [10, 9.6, 9.2, 8.9, 8.8, 9.1, 9.8, 11.0, 12.6, 14.3, 15.8, 17.0, 17.8, 18.2, 18.0, 17.3, 16.2, 15.0, 13.8, 12.9, 12.2, 11.6, 11.0, 10.5];
     var hourly = curve.map(function (t, h) {
-      return { hour: h, time: pad2(h) + ':00', temp: t, code: (h >= 12 && h <= 16) ? 1 : 2, precipProb: 10 };
+      var uv = (h >= 8 && h <= 16) ? Math.round(Math.sin(((h - 7) / 10) * Math.PI) * 5 * 10) / 10 : 0;
+      return { hour: h, time: pad2(h) + ':00', temp: t, code: (h >= 12 && h <= 16) ? 1 : 2, precipProb: 10, uv: uv, windSpeed: 12 };
     });
     var dailyOffsets = [
-      { high: 18, low: 9, code: 1, precipProb: 10, windMax: 13 },
-      { high: 19, low: 10, code: 0, precipProb: 5, windMax: 11 },
-      { high: 17, low: 11, code: 2, precipProb: 20, windMax: 15 },
-      { high: 15, low: 9, code: 61, precipProb: 65, windMax: 18 },
-      { high: 14, low: 7, code: 2, precipProb: 15, windMax: 16 },
-      { high: 16, low: 8, code: 0, precipProb: 5, windMax: 12 },
-      { high: 17, low: 9, code: 1, precipProb: 10, windMax: 11 },
-      { high: 18, low: 10, code: 2, precipProb: 15, windMax: 12 }
+      { high: 18, low: 9, code: 1, precipProb: 10, windMax: 15, windDir: 315, uvMax: 4.8, sunrise: '06:34', sunset: '16:53' },
+      { high: 19, low: 10, code: 0, precipProb: 5, windMax: 12, windDir: 290, uvMax: 5.2, sunrise: '06:35', sunset: '16:53' },
+      { high: 17, low: 11, code: 2, precipProb: 20, windMax: 16, windDir: 45, uvMax: 3.6, sunrise: '06:36', sunset: '16:53' },
+      { high: 15, low: 9, code: 61, precipProb: 65, windMax: 19, windDir: 20, uvMax: 2.1, sunrise: '06:37', sunset: '16:53' },
+      { high: 14, low: 7, code: 2, precipProb: 15, windMax: 16, windDir: 330, uvMax: 3.9, sunrise: '06:38', sunset: '16:53' },
+      { high: 16, low: 8, code: 0, precipProb: 5, windMax: 12, windDir: 300, uvMax: 4.9, sunrise: '06:39', sunset: '16:53' },
+      { high: 17, low: 9, code: 1, precipProb: 10, windMax: 11, windDir: 180, uvMax: 4.6, sunrise: '06:40', sunset: '16:53' },
+      { high: 18, low: 10, code: 2, precipProb: 15, windMax: 13, windDir: 135, uvMax: 4.2, sunrise: '06:41', sunset: '16:53' }
     ];
     var daily = dailyOffsets.map(function (row, idx) {
       var d = new Date(baseDate.getTime() + idx * 86400000);
@@ -101,8 +282,21 @@
       updatedAt: 0,
       source: 'reference',
       location: { name: '上海', admin: '上海市', country: '中国', lat: 31.2304, lon: 121.4737, auto: true },
-      current: { temp: curve[curH] || 15, feelsLike: (curve[curH] || 15) - 1, humidity: 58, windSpeed: 12, code: 1, isDay: (curH >= 6 && curH < 18) ? 1 : 0, time: '' },
+      current: {
+        temp: curve[curH] || 15,
+        feelsLike: (curve[curH] || 15) - 1,
+        humidity: 58,
+        windSpeed: 12,
+        windDir: 315,
+        pressure: 1018,
+        cloudCover: 35,
+        uvIndex: hourly[curH] ? hourly[curH].uv : 2,
+        code: 1,
+        isDay: (curH >= 6 && curH < 18) ? 1 : 0,
+        time: toKey(now) + 'T' + pad2(curH) + ':' + pad2(now.getMinutes())
+      },
       today: daily[0],
+      airQuality: { aqi: 42, pm25: 14.5, pm10: 28.0, o3: 62, no2: 18 },
       hourly: hourly,
       daily: daily
     };
@@ -113,7 +307,6 @@
     loading: false
   };
 
-  // Hydrate from last cached live weather
   (function hydrateCache() {
     try {
       var raw = localStorage.getItem(CACHE_KEY);
@@ -132,7 +325,13 @@
     } catch (e) {}
   }
 
-  function normalizeDirectOpenMeteo(raw, loc) {
+  function extractHHMM(s) {
+    if (!s) return '';
+    var i = String(s).indexOf('T');
+    return i >= 0 ? String(s).slice(i + 1, i + 6) : String(s).slice(0, 5);
+  }
+
+  function normalizeDirectOpenMeteo(raw, aqRaw, loc) {
     var cur = raw.current || {};
     var h = raw.hourly || {};
     var d = raw.daily || {};
@@ -147,7 +346,9 @@
           time: pad2(hh) + ':00',
           temp: Number(h.temperature_2m[i]),
           code: Number(h.weather_code[i]) || 0,
-          precipProb: Number(h.precipitation_probability[i]) || 0
+          precipProb: Number(h.precipitation_probability[i]) || 0,
+          uv: Math.round((Number((h.uv_index || [])[i]) || 0) * 10) / 10,
+          windSpeed: Math.round(Number((h.wind_speed_10m || [])[i]) || 0)
         });
       }
     }
@@ -158,9 +359,23 @@
         low: Math.round(Number(d.temperature_2m_min[idx]) * 10) / 10,
         code: Number(d.weather_code[idx]) || 0,
         precipProb: Number(d.precipitation_probability_max[idx]) || 0,
-        windMax: Math.round(Number(d.wind_speed_10m_max[idx]) || 0)
+        windMax: Math.round(Number(d.wind_speed_10m_max[idx]) || 0),
+        windDir: Math.round(Number((d.wind_direction_10m_dominant || [])[idx]) || 0),
+        uvMax: Math.round((Number((d.uv_index_max || [])[idx]) || 0) * 10) / 10,
+        sunrise: extractHHMM((d.sunrise || [])[idx]) || '06:30',
+        sunset: extractHHMM((d.sunset || [])[idx]) || '17:30'
       };
     });
+    var aq = null;
+    if (aqRaw && aqRaw.current && aqRaw.current.us_aqi !== undefined) {
+      aq = {
+        aqi: Math.round(Number(aqRaw.current.us_aqi) || 0),
+        pm25: Math.round((Number(aqRaw.current.pm2_5) || 0) * 10) / 10,
+        pm10: Math.round((Number(aqRaw.current.pm10) || 0) * 10) / 10,
+        o3: Math.round(Number(aqRaw.current.ozone) || 0),
+        no2: Math.round(Number(aqRaw.current.nitrogen_dioxide) || 0)
+      };
+    }
     return {
       ok: true,
       live: true,
@@ -172,11 +387,16 @@
         feelsLike: Math.round(Number(cur.apparent_temperature) * 10) / 10,
         humidity: Math.round(Number(cur.relative_humidity_2m) || 0),
         windSpeed: Math.round(Number(cur.wind_speed_10m) || 0),
+        windDir: Math.round(Number(cur.wind_direction_10m) || 0),
+        pressure: Math.round(Number(cur.surface_pressure) || 1013),
+        cloudCover: Math.round(Number(cur.cloud_cover) || 0),
+        uvIndex: (daily[0] && cur.is_day !== 0) ? Math.round(daily[0].uvMax * 0.6 * 10) / 10 : 0,
         code: Number(cur.weather_code) || 0,
         isDay: cur.is_day === 0 ? 0 : 1,
         time: cur.time || ''
       },
       today: daily[0],
+      airQuality: aq,
       hourly: hourly,
       daily: daily
     };
@@ -187,18 +407,26 @@
       ? { name: customCity.name || '上海', admin: customCity.admin || '', country: customCity.country || '', lat: Number(customCity.lat), lon: Number(customCity.lon), auto: false }
       : { name: '上海', admin: '上海市', country: '中国', lat: 31.2304, lon: 121.4737, auto: true };
 
-    var url =
+    var wxUrl =
       'https://api.open-meteo.com/v1/forecast' +
       '?latitude=' + encodeURIComponent(String(loc.lat)) +
       '&longitude=' + encodeURIComponent(String(loc.lon)) +
-      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m' +
-      '&hourly=temperature_2m,precipitation_probability,weather_code' +
-      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max' +
+      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure,cloud_cover' +
+      '&hourly=temperature_2m,precipitation_probability,weather_code,uv_index,wind_speed_10m' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant,uv_index_max,sunrise,sunset' +
       '&timezone=auto&forecast_days=8';
+    var aqUrl =
+      'https://air-quality-api.open-meteo.com/v1/air-quality' +
+      '?latitude=' + encodeURIComponent(String(loc.lat)) +
+      '&longitude=' + encodeURIComponent(String(loc.lon)) +
+      '&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto';
 
-    return fetch(url)
-      .then(function (r) { if (!r.ok) throw new Error('HTTP_' + r.status); return r.json(); })
-      .then(function (raw) { return normalizeDirectOpenMeteo(raw, loc); });
+    return Promise.all([
+      fetch(wxUrl).then(function (r) { if (!r.ok) throw new Error('HTTP_' + r.status); return r.json(); }),
+      fetch(aqUrl).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+    ]).then(function (pair) {
+      return normalizeDirectOpenMeteo(pair[0], pair[1], loc);
+    });
   }
 
   function refresh(customCity) {
@@ -251,7 +479,7 @@
           var out = hits.slice();
           if (d && Array.isArray(d.results)) {
             d.results.forEach(function (item) {
-              var dup = out.some(function (x) { return Math.abs(x.lat - item.latitude) < 0.15 && Math.abs(x.lon - item.longitude) < 0.15; });
+              var dup = out.some(function (x) { return Math.abs(x.lat - item.latitude) < 0.35 && Math.abs(x.lon - item.longitude) < 0.35; });
               if (!dup) out.push({ name: item.name, admin: item.admin1 || '', country: item.country || '', lat: Number(item.latitude.toFixed(4)), lon: Number(item.longitude.toFixed(4)) });
             });
           }
@@ -303,9 +531,9 @@
     return trendText + precipText + endText;
   }
 
-  // Build Smooth SVG 24-Hour Temperature Curve Chart
-  function buildHourlyChartSvg(hourly, currentHour) {
+  function buildHourlyChartSvg(hourly, currentHour, gradSuffix) {
     if (!Array.isArray(hourly) || hourly.length < 2) return '';
+    var suf = gradSuffix || 'pop';
 
     var W = 540, H = 166;
     var padL = 24, padR = 24, padT = 30, padB = 46;
@@ -325,10 +553,9 @@
     var pts = hourly.map(function (p, i) {
       var x = padL + (i / (hourly.length - 1)) * plotW;
       var y = padT + (1 - (p.temp - minT) / span) * plotH;
-      return { x: x, y: y, h: p.hour, time: p.time, temp: p.temp, code: p.code, precipProb: p.precipProb };
+      return { x: x, y: y, h: p.hour, time: p.time, temp: p.temp, code: p.code, precipProb: p.precipProb, uv: p.uv || 0, windSpeed: p.windSpeed || 0 };
     });
 
-    // Smooth cubic Bezier path (Catmull-Rom to Bezier)
     var lineD = 'M ' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
     for (var i = 0; i < pts.length - 1; i++) {
       var p0 = pts[i > 0 ? i - 1 : i];
@@ -345,21 +572,18 @@
     var baselineY = padT + plotH + 8;
     var areaD = lineD + ' L ' + pts[pts.length - 1].x.toFixed(1) + ' ' + baselineY + ' L ' + pts[0].x.toFixed(1) + ' ' + baselineY + ' Z';
 
-    // Horizontal subtle guide lines (max / mid / min)
     var midY = (padT + padT + plotH) / 2;
     var guides =
       '<line class="wx-grid-line" x1="' + padL + '" y1="' + padT + '" x2="' + (W - padR) + '" y2="' + padT + '" />' +
       '<line class="wx-grid-line" x1="' + padL + '" y1="' + midY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + midY.toFixed(1) + '" />' +
       '<line class="wx-grid-line" x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" />';
 
-    // Current hour indicator
     var nowPt = pts.find(function (p) { return p.h === currentHour; }) || pts[0];
     var nowGuide =
       '<line class="wx-now-line" x1="' + nowPt.x.toFixed(1) + '" y1="' + (padT - 6) + '" x2="' + nowPt.x.toFixed(1) + '" y2="' + baselineY + '" />' +
       '<circle class="wx-now-ring" cx="' + nowPt.x.toFixed(1) + '" cy="' + nowPt.y.toFixed(1) + '" r="7" />' +
       '<circle class="wx-now-dot" cx="' + nowPt.x.toFixed(1) + '" cy="' + nowPt.y.toFixed(1) + '" r="3.6" />';
 
-    // High & Low extreme markers
     var maxPt = pts[maxIdx];
     var minPt = pts[minIdx];
     var hiBadge =
@@ -370,7 +594,6 @@
       '<circle class="wx-ext-lo" cx="' + minPt.x.toFixed(1) + '" cy="' + minPt.y.toFixed(1) + '" r="3.5" />' +
       '<text class="wx-ext-txt lo" x="' + minPt.x.toFixed(1) + '" y="' + loY.toFixed(1) + '" text-anchor="middle">低 ' + Math.round(minPt.temp) + '°</text>';
 
-    // Every 3-hour ticks + weather icon + rain probability
     var ticks = '';
     var tickHours = [0, 3, 6, 9, 12, 15, 18, 21, 23];
     tickHours.forEach(function (hh) {
@@ -384,36 +607,36 @@
         rainStr;
     });
 
-    // Interactive invisible hover hit rects for every hour
     var stepW = plotW / (pts.length - 1);
     var hits = pts.map(function (p) {
       var w = decodeWmo(p.code, (p.h >= 6 && p.h < 18) ? 1 : 0);
       return '<rect class="wx-hit" x="' + (p.x - stepW / 2).toFixed(1) + '" y="0" width="' + stepW.toFixed(1) + '" height="' + H + '" ' +
         'data-wx-hour="' + p.h + '" data-wx-time="' + p.time + '" data-wx-temp="' + p.temp.toFixed(1) + '" ' +
         'data-wx-label="' + w.label + '" data-wx-icon="' + w.icon + '" data-wx-rain="' + Math.round(p.precipProb) + '" ' +
+        'data-wx-wind="' + Math.round(p.windSpeed) + '" data-wx-uv="' + p.uv + '" ' +
         'data-wx-cx="' + p.x.toFixed(1) + '" data-wx-cy="' + p.y.toFixed(1) + '" />';
     }).join('');
 
     return (
       '<svg class="wx-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="今日 24 小时温度变化曲线">' +
         '<defs>' +
-          '<linearGradient id="wxAreaGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<linearGradient id="wxAreaGrad-' + suf + '" x1="0" y1="0" x2="0" y2="1">' +
             '<stop offset="0%" stop-color="#4285f4" stop-opacity="0.28"/>' +
             '<stop offset="100%" stop-color="#4285f4" stop-opacity="0.01"/>' +
           '</linearGradient>' +
-          '<linearGradient id="wxLineGrad" x1="0" y1="0" x2="1" y2="0">' +
+          '<linearGradient id="wxLineGrad-' + suf + '" x1="0" y1="0" x2="1" y2="0">' +
             '<stop offset="0%" stop-color="#4285f4"/>' +
             '<stop offset="55%" stop-color="#f9ab00"/>' +
             '<stop offset="100%" stop-color="#ea4335"/>' +
           '</linearGradient>' +
         '</defs>' +
         guides +
-        '<path class="wx-area" d="' + areaD + '" fill="url(#wxAreaGrad)"/>' +
-        '<path class="wx-line" d="' + lineD + '" fill="none" stroke="url(#wxLineGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path class="wx-area" d="' + areaD + '" fill="url(#wxAreaGrad-' + suf + ')"/>' +
+        '<path class="wx-line" d="' + lineD + '" fill="none" stroke="url(#wxLineGrad-' + suf + ')" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' +
         nowGuide +
         hiBadge +
         loBadge +
-        '<circle class="wx-hover-dot hidden" id="wx-hover-dot" cx="0" cy="0" r="4.5" />' +
+        '<circle class="wx-hover-dot hidden" cx="0" cy="0" r="4.5" />' +
         ticks +
         hits +
       '</svg>'
@@ -431,6 +654,11 @@
     HOT_CITIES: HOT_CITIES,
     decodeWmo: decodeWmo,
     parseDateLabel: parseDateLabel,
+    describeWind: describeWind,
+    describeAqi: describeAqi,
+    describeUv: describeUv,
+    buildSunArcSvg: buildSunArcSvg,
+    generateLifeAdvice: generateLifeAdvice,
     generateWeekSummary: generateWeekSummary,
     buildHourlyChartSvg: buildHourlyChartSvg,
     getSnapshot: getSnapshot,

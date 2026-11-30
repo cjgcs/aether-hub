@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130a">
+  <link rel="stylesheet" href="css/styles.css?v=20261130b">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -124,9 +124,9 @@
           <p class="cover-sub" id="cover-sub">2026年11月27日 星期五 · 丙午年 农历十月十九 · 点击下方任意模块进入二级工作界面</p>
         </div>
         <div class="cover-hero-right">
-          <!-- Weather Daily Pill + Rich Hover/Pin Forecast Card -->
+          <!-- Weather Daily Pill + Rich Hover Preview Card (Click -> #view-weather Secondary Page) -->
           <div class="weather-anchor" id="weather-anchor">
-            <button type="button" class="cover-weather-pill" id="btn-cover-weather" aria-expanded="false" aria-controls="weather-popover" title="鼠标悬浮查看 24 小时温度曲线与未来一周预报，点击可锁定或切换城市">
+            <button type="button" class="cover-weather-pill" id="btn-cover-weather" aria-expanded="false" aria-controls="weather-popover" title="悬浮预览 24 小时曲线与一周预报，点击进入完整天气详情页 (快捷键 7)">
               <span class="wx-pill-icon" id="wx-pill-icon" aria-hidden="true">⛅</span>
               <span class="wx-pill-city" id="wx-pill-city">定位中</span>
               <span class="wx-pill-temp mono" id="wx-pill-temp">--°</span>
@@ -154,7 +154,8 @@
                   </div>
                 </div>
                 <div class="wx-pop-actions">
-                  <button type="button" class="btn-ghost btn-xs" id="btn-wx-city-toggle" title="搜索并切换城市">📍 切换城市</button>
+                  <button type="button" class="btn-blue-soft btn-xs" id="btn-wx-open-detail" title="进入完整天气详情二级页（风向、AQI、紫外线、日出日落、生活建议）">详情页 →</button>
+                  <button type="button" class="btn-ghost btn-xs" id="btn-wx-city-toggle" title="搜索并切换城市">📍 城市</button>
                   <button type="button" class="icon-btn-sm" id="btn-wx-refresh" title="立即刷新天气">↻</button>
                   <button type="button" class="icon-btn-sm" id="btn-wx-close" title="关闭天气卡片">✕</button>
                 </div>
@@ -164,7 +165,7 @@
                 <span class="wx-metric-chip">体感 <strong class="mono" id="wx-metric-feels">--°</strong></span>
                 <span class="wx-metric-chip">湿度 <strong class="mono" id="wx-metric-hum">--%</strong></span>
                 <span class="wx-metric-chip">风速 <strong class="mono" id="wx-metric-wind">-- km/h</strong></span>
-                <span class="wx-metric-chip wx-pin-hint" id="wx-pin-state">悬浮预览 · 点击胶囊可固定</span>
+                <span class="wx-metric-chip wx-pin-hint" id="wx-pin-state">点击卡片或胶囊直达天气详情页 →</span>
               </div>
 
               <!-- Collapsible City Search Drawer -->
@@ -1027,6 +1028,172 @@
       </div>
     </div>
 
+    <!-- =====================================================================
+         VIEW 7: 实时天气详情二级页面 (Wind Compass, AQI, UV, Sun Arc & Life Advice)
+         ===================================================================== -->
+    <div class="page-view hidden" id="view-weather">
+      <div class="weather-page-layout">
+        <!-- Top Hero Summary & City Switcher -->
+        <section class="panel wx-page-hero accent-blue" aria-label="实时天气总览与城市切换">
+          <div class="wx-hero-body">
+            <div class="wx-hero-left">
+              <span class="wx-hero-icon" id="wx-page-icon" aria-hidden="true">⛅</span>
+              <div class="wx-hero-info">
+                <div class="wx-hero-city-line">
+                  <span class="panel-badge badge-blue mono">WEATHER</span>
+                  <h2 class="wx-hero-city" id="wx-page-city">上海</h2>
+                  <span class="wx-loc-tag" id="wx-page-loc-tag">IP 自动定位</span>
+                  <span class="wx-pop-updated mono" id="wx-page-updated">实时同步</span>
+                </div>
+                <div class="wx-hero-temp-line">
+                  <span class="wx-hero-temp mono" id="wx-page-temp">--°</span>
+                  <span class="wx-hero-desc" id="wx-page-desc">天气同步中</span>
+                  <span class="wx-hero-hilo mono" id="wx-page-hilo">低 --° · 高 --°</span>
+                  <span class="wx-hero-meta">体感 <strong class="mono" id="wx-page-feels">--°</strong> · 湿度 <strong class="mono" id="wx-page-hum">--%</strong> · 降水概率 <strong class="mono" id="wx-page-rain">--%</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="wx-hero-right">
+              <div class="wx-page-search-row">
+                <input type="search" class="wx-city-input" id="wx-page-city-input" placeholder="搜索城市切换（如 北京 / 成都 / 东京）..." autocomplete="off">
+                <button type="button" class="btn-secondary btn-xs" id="btn-wx-page-auto" title="恢复按当前 IP 自动定位">自动定位</button>
+                <button type="button" class="btn-primary btn-xs" id="btn-wx-page-refresh">↻ 刷新</button>
+              </div>
+              <div class="wx-city-results wx-page-city-results" id="wx-page-city-results"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2-Column Rich Details Grid -->
+        <div class="wx-page-grid">
+          <!-- Left Column: 24h Curve + 8-Day Forecast -->
+          <div class="wx-page-col-left">
+            <section class="panel accent-blue" aria-label="今日 24 小时温度曲线">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-badge badge-blue mono">24H CURVE</span>
+                  <h2>今日 24 小时逐时天气曲线</h2>
+                </div>
+                <span class="wx-hour-readout mono" id="wx-page-hour-readout">悬停曲线查看逐时温度、风速与紫外线</span>
+              </div>
+              <div class="wx-page-chart-pad">
+                <div class="wx-chart-wrap" id="wx-page-hourly-chart"></div>
+              </div>
+            </section>
+
+            <section class="panel accent-green wx-page-daily-panel" aria-label="未来一周天气预报与简述">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-badge badge-green mono">7-DAY FORECAST</span>
+                  <h2>未来一周温度与天气简述</h2>
+                </div>
+                <span class="wx-week-badge" id="wx-page-week-badge">7日趋势</span>
+              </div>
+              <div class="wx-page-daily-body">
+                <p class="wx-week-summary" id="wx-page-week-summary">正在加载未来一周天气趋势简述...</p>
+                <ul class="wx-daily-list" id="wx-page-daily-list"></ul>
+              </div>
+            </section>
+          </div>
+
+          <!-- Right Column: 4 Core Metric Cards (Wind / AQI / UV / Sun) + 6 Life Advice Cards -->
+          <div class="wx-page-col-right">
+            <div class="wx-detail-quad">
+              <!-- Card 1: Wind Direction Compass & Beaufort Scale -->
+              <article class="panel wx-dcard accent-blue">
+                <div class="wx-dcard-head">
+                  <span class="wx-dcard-title">🧭 风向与风力</span>
+                  <span class="wx-dcard-badge blue mono" id="wx-d-wind-level">--级</span>
+                </div>
+                <div class="wx-wind-body">
+                  <div class="wx-compass-box" aria-hidden="true">
+                    <svg class="wx-compass-svg" viewBox="0 0 88 88">
+                      <circle class="wx-cmp-ring" cx="44" cy="44" r="36" />
+                      <text class="wx-cmp-dir" x="44" y="16" text-anchor="middle">北</text>
+                      <text class="wx-cmp-dir" x="74" y="47" text-anchor="middle">东</text>
+                      <text class="wx-cmp-dir" x="44" y="79" text-anchor="middle">南</text>
+                      <text class="wx-cmp-dir" x="14" y="47" text-anchor="middle">西</text>
+                      <g id="wx-compass-needle" transform="rotate(0 44 44)">
+                        <polygon class="wx-cmp-arrow-n" points="44,20 49,44 44,40 39,44" />
+                        <polygon class="wx-cmp-arrow-s" points="44,68 48,44 44,48 40,44" />
+                        <circle class="wx-cmp-hub" cx="44" cy="44" r="3.5" />
+                      </g>
+                    </svg>
+                  </div>
+                  <div class="wx-wind-stats">
+                    <div class="wx-dcard-big" id="wx-d-wind-dir">--风</div>
+                    <div class="wx-dcard-sub mono" id="wx-d-wind-speed">-- km/h · 0°</div>
+                    <div class="wx-dcard-note" id="wx-d-wind-max">今日最大阵风 -- km/h</div>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Card 2: Air Quality (AQI & Pollutants) -->
+              <article class="panel wx-dcard accent-green">
+                <div class="wx-dcard-head">
+                  <span class="wx-dcard-title">🍃 空气质量 AQI</span>
+                  <span class="wx-dcard-badge green" id="wx-d-aqi-badge">优</span>
+                </div>
+                <div class="wx-aqi-top">
+                  <span class="wx-dcard-big mono" id="wx-d-aqi-val">--</span>
+                  <span class="wx-dcard-sub">US AQI 实时指数</span>
+                </div>
+                <div class="wx-meter-track"><div class="wx-meter-fill wx-meter-aqi" id="wx-d-aqi-bar" style="width:18%"></div></div>
+                <div class="wx-pollutants mono">
+                  <span>PM2.5 <strong id="wx-d-pm25">--</strong></span>
+                  <span>PM10 <strong id="wx-d-pm10">--</strong></span>
+                  <span>O₃ <strong id="wx-d-o3">--</strong></span>
+                  <span>NO₂ <strong id="wx-d-no2">--</strong></span>
+                </div>
+                <div class="wx-dcard-note" id="wx-d-aqi-advice">空气质量监测同步中...</div>
+              </article>
+
+              <!-- Card 3: UV Index, Pressure & Cloud Cover -->
+              <article class="panel wx-dcard accent-yellow">
+                <div class="wx-dcard-head">
+                  <span class="wx-dcard-title">☀️ 紫外线与气压</span>
+                  <span class="wx-dcard-badge yellow" id="wx-d-uv-badge">弱</span>
+                </div>
+                <div class="wx-aqi-top">
+                  <span class="wx-dcard-big mono" id="wx-d-uv-val">--</span>
+                  <span class="wx-dcard-sub" id="wx-d-uv-peak">今日峰值 UV --</span>
+                </div>
+                <div class="wx-meter-track"><div class="wx-meter-fill wx-meter-uv" id="wx-d-uv-bar" style="width:20%"></div></div>
+                <div class="wx-pollutants mono">
+                  <span>气压 <strong id="wx-d-pressure">-- hPa</strong></span>
+                  <span>云量 <strong id="wx-d-cloud">--%</strong></span>
+                </div>
+                <div class="wx-dcard-note" id="wx-d-uv-advice">紫外线评估同步中...</div>
+              </article>
+
+              <!-- Card 4: Sunrise & Sunset Solar Arc -->
+              <article class="panel wx-dcard accent-red">
+                <div class="wx-dcard-head">
+                  <span class="wx-dcard-title">🌅 日出与日落</span>
+                  <span class="wx-dcard-badge yellow mono" id="wx-sun-badge">太阳轨迹</span>
+                </div>
+                <div class="wx-sun-arc-wrap" id="wx-sun-arc-wrap"></div>
+                <div class="wx-dcard-note" id="wx-sun-duration">正在计算今日昼长...</div>
+              </article>
+            </div>
+
+            <!-- Life Advice 6-Tile Panel -->
+            <section class="panel accent-purple wx-advice-panel" aria-label="今日生活建议">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-badge badge-purple mono">LIFE ADVICE</span>
+                  <h2>今日出行与生活建议</h2>
+                </div>
+                <span class="wx-pop-updated">基于实时气温、风力、降水、UV 与空气质量智能生成</span>
+              </div>
+              <div class="wx-advice-grid" id="wx-advice-grid"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Mobile Fixed Bottom Navigation Bar (Visible <= 860px) -->
     <nav class="mobile-bottom-nav" role="tablist" aria-label="移动端底部导航">
       <button type="button" class="mob-tab mob-cover active" data-view="cover">
@@ -1187,7 +1354,7 @@
           <h4>键盘快捷键</h4>
           <div class="shortcut-list mono">
             <div><kbd>0</kbd> <span>返回总览大封面</span></div>
-            <div><kbd>1-6</kbd> <span>切换六大二级页面</span></div>
+            <div><kbd>1-7</kbd> <span>切换七大二级页面</span></div>
             <div><kbd>Space</kbd> <span>启停番茄钟</span></div>
             <div><kbd>F</kbd> <span>全屏专注 HUD</span></div>
             <div><kbd>R</kbd> <span>重置倒计时</span></div>
@@ -1433,17 +1600,17 @@
   <div class="weather-backdrop hidden" id="weather-backdrop" aria-hidden="true"></div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130a"></script>
-  <script defer src="js/world.js?v=20261130a"></script>
-  <script defer src="js/news.js?v=20261130a"></script>
-  <script defer src="js/food.js?v=20261130a"></script>
-  <script defer src="js/rates.js?v=20261130a"></script>
-  <script defer src="js/weather.js?v=20261130a"></script>
-  <script defer src="js/storage.js?v=20261130a"></script>
-  <script defer src="js/sync.js?v=20261130a"></script>
-  <script defer src="js/reminder.js?v=20261130a"></script>
-  <script defer src="js/audio.js?v=20261130a"></script>
-  <script defer src="js/markdown.js?v=20261130a"></script>
-  <script defer src="js/app.js?v=20261130a"></script>
+  <script defer src="js/almanac.js?v=20261130b"></script>
+  <script defer src="js/world.js?v=20261130b"></script>
+  <script defer src="js/news.js?v=20261130b"></script>
+  <script defer src="js/food.js?v=20261130b"></script>
+  <script defer src="js/rates.js?v=20261130b"></script>
+  <script defer src="js/weather.js?v=20261130b"></script>
+  <script defer src="js/storage.js?v=20261130b"></script>
+  <script defer src="js/sync.js?v=20261130b"></script>
+  <script defer src="js/reminder.js?v=20261130b"></script>
+  <script defer src="js/audio.js?v=20261130b"></script>
+  <script defer src="js/markdown.js?v=20261130b"></script>
+  <script defer src="js/app.js?v=20261130b"></script>
 </body>
 </html>

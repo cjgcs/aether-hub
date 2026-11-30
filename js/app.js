@@ -142,6 +142,7 @@
     dom.wxPopDesc = $('wx-pop-desc');
     dom.wxPopHilo = $('wx-pop-hilo');
     dom.btnWxCityToggle = $('btn-wx-city-toggle');
+    dom.btnWxOpenDetail = $('btn-wx-open-detail');
     dom.btnWxRefresh = $('btn-wx-refresh');
     dom.btnWxClose = $('btn-wx-close');
     dom.wxMetricFeels = $('wx-metric-feels');
@@ -157,6 +158,51 @@
     dom.wxWeekRangeBadge = $('wx-week-range-badge');
     dom.wxWeekSummary = $('wx-week-summary');
     dom.wxDailyList = $('wx-daily-list');
+
+    // View 7: Full Weather Forecast Secondary Page
+    dom.wxPageIcon = $('wx-page-icon');
+    dom.wxPageCity = $('wx-page-city');
+    dom.wxPageLocTag = $('wx-page-loc-tag');
+    dom.wxPageUpdated = $('wx-page-updated');
+    dom.wxPageTemp = $('wx-page-temp');
+    dom.wxPageDesc = $('wx-page-desc');
+    dom.wxPageHilo = $('wx-page-hilo');
+    dom.wxPageFeels = $('wx-page-feels');
+    dom.wxPageHum = $('wx-page-hum');
+    dom.wxPageRain = $('wx-page-rain');
+    dom.wxPageCityInput = $('wx-page-city-input');
+    dom.btnWxPageAuto = $('btn-wx-page-auto');
+    dom.btnWxPageRefresh = $('btn-wx-page-refresh');
+    dom.wxPageCityResults = $('wx-page-city-results');
+    dom.wxPageHourReadout = $('wx-page-hour-readout');
+    dom.wxPageHourlyChart = $('wx-page-hourly-chart');
+    dom.wxPageWeekBadge = $('wx-page-week-badge');
+    dom.wxPageWeekSummary = $('wx-page-week-summary');
+    dom.wxPageDailyList = $('wx-page-daily-list');
+    dom.wxDWindLevel = $('wx-d-wind-level');
+    dom.wxCompassNeedle = $('wx-compass-needle');
+    dom.wxDWindDir = $('wx-d-wind-dir');
+    dom.wxDWindSpeed = $('wx-d-wind-speed');
+    dom.wxDWindMax = $('wx-d-wind-max');
+    dom.wxDAqiBadge = $('wx-d-aqi-badge');
+    dom.wxDAqiVal = $('wx-d-aqi-val');
+    dom.wxDAqiBar = $('wx-d-aqi-bar');
+    dom.wxDPm25 = $('wx-d-pm25');
+    dom.wxDPm10 = $('wx-d-pm10');
+    dom.wxDO3 = $('wx-d-o3');
+    dom.wxDNo2 = $('wx-d-no2');
+    dom.wxDAqiAdvice = $('wx-d-aqi-advice');
+    dom.wxDUvBadge = $('wx-d-uv-badge');
+    dom.wxDUvVal = $('wx-d-uv-val');
+    dom.wxDUvPeak = $('wx-d-uv-peak');
+    dom.wxDUvBar = $('wx-d-uv-bar');
+    dom.wxDPressure = $('wx-d-pressure');
+    dom.wxDCloud = $('wx-d-cloud');
+    dom.wxDUvAdvice = $('wx-d-uv-advice');
+    dom.wxSunBadge = $('wx-sun-badge');
+    dom.wxSunArcWrap = $('wx-sun-arc-wrap');
+    dom.wxSunDuration = $('wx-sun-duration');
+    dom.wxAdviceGrid = $('wx-advice-grid');
     dom.coverKpiMins = $('cover-kpi-mins');
     dom.coverKpiPomos = $('cover-kpi-pomos');
     dom.coverKpiTasks = $('cover-kpi-tasks');
@@ -495,12 +541,15 @@
     if (coverMiniGlobe) coverMiniGlobe.setVisible(viewName === 'cover');
     if (worldViewport) worldViewport.setVisible(viewName === 'world');
 
+    if (weatherOpen && viewName !== 'cover') closeWeatherPopover();
+
     if (viewName === 'cover') renderCoverView();
     else if (viewName === 'world') renderWorldView();
     else if (viewName === 'news') renderNewsView();
     else if (viewName === 'almanac') renderAlmanacView();
     else if (viewName === 'food') renderFoodView(true);
     else if (viewName === 'rates') renderRatesView();
+    else if (viewName === 'weather') renderWeatherPage();
 
     renderMiniPomoPill();
   }
@@ -2025,6 +2074,66 @@
     return (c.name || '') + '@' + Number(c.lat || 0).toFixed(2) + ',' + Number(c.lon || 0).toFixed(2);
   }
 
+  function bindHourlyChartHover(container, readoutEl, defaultReadout, detailed) {
+    if (!container || !readoutEl) return;
+    var hoverDot = container.querySelector('.wx-hover-dot');
+    container.querySelectorAll('.wx-hit').forEach(function (rect) {
+      rect.addEventListener('mouseenter', function () {
+        var rProb = Number(rect.dataset.wxRain) || 0;
+        var extra = detailed
+          ? (' · 风 ' + (rect.dataset.wxWind || 0) + 'km/h · UV ' + (rect.dataset.wxUv || 0))
+          : '';
+        readoutEl.textContent =
+          rect.dataset.wxIcon + ' ' + rect.dataset.wxTime + ' · ' + rect.dataset.wxTemp + '°C · ' + rect.dataset.wxLabel +
+          (rProb >= 10 ? (' · 降水 ' + rProb + '%') : '') + extra;
+        if (hoverDot) {
+          hoverDot.setAttribute('cx', rect.dataset.wxCx);
+          hoverDot.setAttribute('cy', rect.dataset.wxCy);
+          hoverDot.classList.remove('hidden');
+        }
+      });
+    });
+    var svgEl = container.querySelector('.wx-chart-svg');
+    if (svgEl) {
+      svgEl.addEventListener('mouseleave', function () {
+        readoutEl.textContent = readoutEl.dataset.defaultText || defaultReadout;
+        if (hoverDot) hoverDot.classList.add('hidden');
+      });
+    }
+  }
+
+  function renderDailyListInto(listEl, daily) {
+    if (!listEl) return;
+    var gMin = Infinity, gMax = -Infinity;
+    daily.forEach(function (d) {
+      if (d.low < gMin) gMin = d.low;
+      if (d.high > gMax) gMax = d.high;
+    });
+    var gSpan = Math.max(1, gMax - gMin);
+    listEl.innerHTML = '';
+    daily.forEach(function (d, idx) {
+      var lbl = Weather.parseDateLabel(d.date, idx);
+      var wd = Weather.decodeWmo(d.code, 1);
+      var leftPct = ((d.low - gMin) / gSpan) * 100;
+      var widthPct = Math.max(10, ((d.high - d.low) / gSpan) * 100);
+      if (leftPct + widthPct > 100) leftPct = Math.max(0, 100 - widthPct);
+
+      var li = document.createElement('li');
+      li.className = 'wx-day-row' + (idx === 0 ? ' today' : '') + (idx === daily.length - 1 && idx >= 7 ? ' week-end' : '');
+      li.innerHTML =
+        '<div class="wx-d-date"><strong>' + Markdown.escapeHtml(lbl.primary) + '</strong><span>' + Markdown.escapeHtml(lbl.sub) + '</span></div>' +
+        '<span class="wx-d-ico" aria-hidden="true">' + wd.icon + '</span>' +
+        '<div class="wx-d-desc"><span>' + Markdown.escapeHtml(wd.label) + '</span>' +
+          (d.precipProb >= 20 ? '<span class="wx-d-rain mono">💧' + Math.round(d.precipProb) + '%</span>' : '') +
+        '</div>' +
+        '<span class="wx-d-lo mono">' + Math.round(d.low) + '°</span>' +
+        '<div class="wx-d-bar-track"><div class="wx-d-bar-fill" style="left:' + leftPct.toFixed(1) + '%;width:' + widthPct.toFixed(1) + '%"></div></div>' +
+        '<span class="wx-d-hi mono">' + Math.round(d.high) + '°</span>';
+      listEl.appendChild(li);
+    });
+    return { gMin: gMin, gMax: gMax };
+  }
+
   function renderWeatherWidget() {
     if (!Weather || !dom.btnCoverWeather) return;
     var snap = Weather.getSnapshot();
@@ -2065,10 +2174,8 @@
     dom.wxPopHilo.textContent = '低 ' + loRound + '° · 高 ' + hiRound + '°';
     dom.wxMetricFeels.textContent = Math.round(cur.feelsLike) + '°';
     dom.wxMetricHum.textContent = (cur.humidity || 0) + '%';
-    dom.wxMetricWind.textContent = (cur.windSpeed || 0) + ' km/h';
-    if (dom.wxPinState) {
-      dom.wxPinState.textContent = weatherPinned ? '已固定 · 点空白处或 Esc 关闭' : '悬浮预览 · 点击胶囊可固定';
-    }
+    var windInfo = Weather.describeWind(cur.windSpeed, cur.windDir);
+    dom.wxMetricWind.textContent = windInfo.dirName + ' ' + windInfo.speedKmh + ' km/h';
 
     // 3. Today 24-Hour Smooth SVG Temperature Curve
     var nowHour = new Date().getHours();
@@ -2082,65 +2189,131 @@
       : ('当前 ' + tempRound + '°C · ' + wCur.label);
     dom.wxHourReadout.textContent = defaultReadout;
     dom.wxHourReadout.dataset.defaultText = defaultReadout;
-    dom.wxHourlyChart.innerHTML = Weather.buildHourlyChartSvg(data.hourly || [], nowHour);
+    dom.wxHourlyChart.innerHTML = Weather.buildHourlyChartSvg(data.hourly || [], nowHour, 'pop');
+    bindHourlyChartHover(dom.wxHourlyChart, dom.wxHourReadout, defaultReadout, false);
 
-    // Wire SVG hover hit zones for interactive hourly readout
-    var hoverDot = dom.wxHourlyChart.querySelector('#wx-hover-dot');
-    dom.wxHourlyChart.querySelectorAll('.wx-hit').forEach(function (rect) {
-      rect.addEventListener('mouseenter', function () {
-        var rProb = Number(rect.dataset.wxRain) || 0;
-        dom.wxHourReadout.textContent =
-          rect.dataset.wxIcon + ' ' + rect.dataset.wxTime + ' · ' + rect.dataset.wxTemp + '°C · ' + rect.dataset.wxLabel +
-          (rProb >= 10 ? (' · 降水 ' + rProb + '%') : '');
-        if (hoverDot) {
-          hoverDot.setAttribute('cx', rect.dataset.wxCx);
-          hoverDot.setAttribute('cy', rect.dataset.wxCy);
-          hoverDot.classList.remove('hidden');
-        }
-      });
-    });
-    var svgEl = dom.wxHourlyChart.querySelector('.wx-chart-svg');
-    if (svgEl) {
-      svgEl.addEventListener('mouseleave', function () {
-        dom.wxHourReadout.textContent = dom.wxHourReadout.dataset.defaultText || defaultReadout;
-        if (hoverDot) hoverDot.classList.add('hidden');
-      });
-    }
-
-    // 4. Weekly Summary & 7-Day (Today -> +7 Days) Forecast List
+    // 4. Weekly Summary & 7-Day Forecast List
     var daily = Array.isArray(data.daily) ? data.daily.slice(0, 8) : [];
     dom.wxWeekSummary.textContent = Weather.generateWeekSummary(daily);
-
-    var gMin = Infinity, gMax = -Infinity;
-    daily.forEach(function (d) {
-      if (d.low < gMin) gMin = d.low;
-      if (d.high > gMax) gMax = d.high;
-    });
-    var gSpan = Math.max(1, gMax - gMin);
-    if (dom.wxWeekRangeBadge && Number.isFinite(gMin)) {
-      dom.wxWeekRangeBadge.textContent = '未来一周 ' + Math.round(gMin) + '°~' + Math.round(gMax) + '°C';
+    var range = renderDailyListInto(dom.wxDailyList, daily);
+    if (dom.wxWeekRangeBadge && range && Number.isFinite(range.gMin)) {
+      dom.wxWeekRangeBadge.textContent = '未来一周 ' + Math.round(range.gMin) + '°~' + Math.round(range.gMax) + '°C';
     }
 
-    dom.wxDailyList.innerHTML = '';
-    daily.forEach(function (d, idx) {
-      var lbl = Weather.parseDateLabel(d.date, idx);
-      var wd = Weather.decodeWmo(d.code, 1);
-      var leftPct = ((d.low - gMin) / gSpan) * 100;
-      var widthPct = Math.max(10, ((d.high - d.low) / gSpan) * 100);
-      if (leftPct + widthPct > 100) leftPct = Math.max(0, 100 - widthPct);
+    if (activeView === 'weather') renderWeatherPage();
+  }
 
-      var li = document.createElement('li');
-      li.className = 'wx-day-row' + (idx === 0 ? ' today' : '') + (idx === daily.length - 1 && idx >= 7 ? ' week-end' : '');
-      li.innerHTML =
-        '<div class="wx-d-date"><strong>' + Markdown.escapeHtml(lbl.primary) + '</strong><span>' + Markdown.escapeHtml(lbl.sub) + '</span></div>' +
-        '<span class="wx-d-ico" aria-hidden="true">' + wd.icon + '</span>' +
-        '<div class="wx-d-desc"><span>' + Markdown.escapeHtml(wd.label) + '</span>' +
-          (d.precipProb >= 20 ? '<span class="wx-d-rain mono">💧' + Math.round(d.precipProb) + '%</span>' : '') +
+  function renderWeatherPage() {
+    if (!Weather || !dom.wxPageCity) return;
+    var snap = Weather.getSnapshot();
+    var data = snap.data;
+    if (!data || !data.current) return;
+
+    var cur = data.current;
+    var today = data.today || (data.daily && data.daily[0]) || { high: cur.temp, low: cur.temp, code: cur.code };
+    var loc = data.location || { name: '上海', auto: true };
+    var wCur = Weather.decodeWmo(cur.code, cur.isDay);
+
+    // Hero Summary
+    dom.wxPageIcon.textContent = wCur.icon;
+    dom.wxPageCity.textContent = loc.name || '当前城市';
+    dom.wxPageLocTag.textContent = store.settings.weatherCity ? '已选城市' : 'IP 自动定位';
+    if (data.live && data.updatedAt) {
+      var dt = new Date(data.updatedAt);
+      dom.wxPageUpdated.textContent = '更新于 ' + Storage.pad2(dt.getHours()) + ':' + Storage.pad2(dt.getMinutes());
+    } else {
+      dom.wxPageUpdated.textContent = data.updatedAt ? '最近缓存' : '参考数据';
+    }
+    dom.wxPageTemp.textContent = Math.round(cur.temp) + '°';
+    dom.wxPageDesc.textContent = wCur.label;
+    dom.wxPageHilo.textContent = '低 ' + Math.round(today.low) + '° · 高 ' + Math.round(today.high) + '°';
+    dom.wxPageFeels.textContent = Math.round(cur.feelsLike) + '°';
+    dom.wxPageHum.textContent = (cur.humidity || 0) + '%';
+    dom.wxPageRain.textContent = Math.round(today.precipProb || 0) + '%';
+
+    // City Quick Pills (when search box empty)
+    if (dom.wxPageCityInput && !dom.wxPageCityInput.value.trim()) {
+      renderWeatherCityOptionsInto(dom.wxPageCityResults, Weather.HOT_CITIES.slice(0, 8));
+    }
+
+    // 24h Curve
+    var nowHour = new Date().getHours();
+    if (cur.time && String(cur.time).length >= 13) {
+      var parsedH = Number(String(cur.time).slice(11, 13));
+      if (!isNaN(parsedH)) nowHour = parsedH;
+    }
+    var curHourObj = (data.hourly || []).find(function (h) { return h.hour === nowHour; });
+    var defaultReadout = curHourObj
+      ? ('当前 ' + curHourObj.time + ' · ' + Math.round(curHourObj.temp) + '°C · ' + wCur.label + ' · 风 ' + (curHourObj.windSpeed || cur.windSpeed || 0) + 'km/h · UV ' + (curHourObj.uv || 0))
+      : ('当前 ' + Math.round(cur.temp) + '°C · ' + wCur.label);
+    dom.wxPageHourReadout.textContent = defaultReadout;
+    dom.wxPageHourReadout.dataset.defaultText = defaultReadout;
+    dom.wxPageHourlyChart.innerHTML = Weather.buildHourlyChartSvg(data.hourly || [], nowHour, 'page');
+    bindHourlyChartHover(dom.wxPageHourlyChart, dom.wxPageHourReadout, defaultReadout, true);
+
+    // 7-Day Forecast & Weekly Summary
+    var daily = Array.isArray(data.daily) ? data.daily.slice(0, 8) : [];
+    dom.wxPageWeekSummary.textContent = Weather.generateWeekSummary(daily);
+    var range = renderDailyListInto(dom.wxPageDailyList, daily);
+    if (dom.wxPageWeekBadge && range && Number.isFinite(range.gMin)) {
+      dom.wxPageWeekBadge.textContent = '未来一周 ' + Math.round(range.gMin) + '°~' + Math.round(range.gMax) + '°C';
+    }
+
+    // Quad Card 1: Wind Compass & Beaufort
+    var wind = Weather.describeWind(cur.windSpeed, cur.windDir);
+    dom.wxDWindLevel.textContent = wind.levelLabel;
+    dom.wxDWindDir.textContent = wind.dirName;
+    dom.wxDWindSpeed.textContent = wind.speedKmh + ' km/h · ' + wind.deg + '°';
+    dom.wxDWindMax.textContent = '今日最大阵风 ' + Math.round(today.windMax || wind.speedKmh) + ' km/h';
+    if (dom.wxCompassNeedle) {
+      dom.wxCompassNeedle.setAttribute('transform', 'rotate(' + wind.deg + ' 44 44)');
+    }
+
+    // Quad Card 2: Air Quality AQI
+    var aq = Weather.describeAqi(data.airQuality);
+    var aqiColorMap = { good: 'green', mod: 'blue', warn: 'yellow', poor: 'red', bad: 'purple', muted: '' };
+    dom.wxDAqiVal.textContent = String(aq.aqi);
+    dom.wxDAqiBadge.textContent = aq.label;
+    dom.wxDAqiBadge.className = 'wx-dcard-badge ' + (aqiColorMap[aq.badge] || '');
+    dom.wxDAqiBar.style.width = Math.max(4, aq.pct) + '%';
+    dom.wxDPm25.textContent = aq.pm25;
+    dom.wxDPm10.textContent = aq.pm10;
+    dom.wxDO3.textContent = aq.o3;
+    dom.wxDNo2.textContent = aq.no2;
+    dom.wxDAqiAdvice.textContent = aq.advice;
+
+    // Quad Card 3: UV, Pressure & Cloud Cover
+    var uvNow = Weather.describeUv(cur.uvIndex !== undefined ? cur.uvIndex : (today.uvMax || 0));
+    var uvPeak = Weather.describeUv(today.uvMax || cur.uvIndex || 0);
+    var uvColorMap = { good: 'green', mod: 'yellow', warn: 'red', poor: 'red', bad: 'purple' };
+    dom.wxDUvVal.textContent = String(uvNow.value);
+    dom.wxDUvBadge.textContent = uvNow.label;
+    dom.wxDUvBadge.className = 'wx-dcard-badge ' + (uvColorMap[uvNow.badge] || 'yellow');
+    dom.wxDUvPeak.textContent = '今日峰值 UV ' + uvPeak.value + ' (' + uvPeak.label + ')';
+    dom.wxDUvBar.style.width = Math.max(5, uvPeak.pct) + '%';
+    dom.wxDPressure.textContent = (cur.pressure || 1013) + ' hPa';
+    dom.wxDCloud.textContent = (cur.cloudCover !== undefined ? cur.cloudCover : 0) + '%';
+    dom.wxDUvAdvice.textContent = uvPeak.advice;
+
+    // Quad Card 4: Sunrise & Sunset Sun Arc
+    var sunInfo = Weather.buildSunArcSvg(today.sunrise || '06:30', today.sunset || '17:30', cur.time);
+    dom.wxSunArcWrap.innerHTML = sunInfo.svg;
+    dom.wxSunDuration.textContent = sunInfo.durationText;
+    dom.wxSunBadge.textContent = (today.sunrise || '06:30') + ' - ' + (today.sunset || '17:30');
+
+    // Life Advice 6 Tiles
+    var advices = Weather.generateLifeAdvice(data);
+    dom.wxAdviceGrid.innerHTML = '';
+    advices.forEach(function (item) {
+      var div = document.createElement('div');
+      div.className = 'wx-advice-card';
+      div.innerHTML =
+        '<div class="wx-adv-head">' +
+          '<span class="wx-adv-title"><span aria-hidden="true">' + item.icon + '</span>' + Markdown.escapeHtml(item.title) + '</span>' +
+          '<span class="wx-dcard-badge ' + Markdown.escapeHtml(item.color) + '">' + Markdown.escapeHtml(item.badge) + '</span>' +
         '</div>' +
-        '<span class="wx-d-lo mono">' + Math.round(d.low) + '°</span>' +
-        '<div class="wx-d-bar-track"><div class="wx-d-bar-fill" style="left:' + leftPct.toFixed(1) + '%;width:' + widthPct.toFixed(1) + '%"></div></div>' +
-        '<span class="wx-d-hi mono">' + Math.round(d.high) + '°</span>';
-      dom.wxDailyList.appendChild(li);
+        '<p class="wx-adv-text">' + Markdown.escapeHtml(item.text) + '</p>';
+      dom.wxAdviceGrid.appendChild(div);
     });
   }
 
@@ -2157,7 +2330,7 @@
       dom.weatherBackdrop.classList.remove('hidden');
     }
     if (dom.wxPinState) {
-      dom.wxPinState.textContent = weatherPinned ? '已固定 · 点空白处或 Esc 关闭' : '悬浮预览 · 点击胶囊可固定';
+      dom.wxPinState.textContent = weatherPinned ? '正在选城 · 点空白处或 Esc 关闭' : '点击卡片或胶囊直达天气详情页 →';
     }
   }
 
@@ -2181,11 +2354,11 @@
     }, 220);
   }
 
-  function renderWeatherCityOptions(list) {
-    if (!dom.wxCityResults) return;
-    dom.wxCityResults.innerHTML = '';
+  function renderWeatherCityOptionsInto(container, list) {
+    if (!container) return;
+    container.innerHTML = '';
     if (!list || !list.length) {
-      dom.wxCityResults.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted)">未找到匹配城市，可尝试中文全称或英文名</span>';
+      container.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted)">未找到匹配城市，可尝试中文全称或英文名</span>';
       return;
     }
     list.forEach(function (city) {
@@ -2194,7 +2367,8 @@
       btn.className = 'wx-city-opt';
       var meta = [city.admin, city.country].filter(function (s) { return s && s !== city.name; }).slice(0, 2).join(' · ');
       btn.innerHTML = '<span>' + Markdown.escapeHtml(city.name) + '</span>' + (meta ? '<small>' + Markdown.escapeHtml(meta) + '</small>' : '');
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
         store.settings.weatherCity = {
           name: city.name,
           admin: city.admin || '',
@@ -2204,12 +2378,17 @@
         };
         lastWeatherCityKey = weatherCityKey(store.settings.weatherCity);
         persist();
-        dom.wxCityPanel.classList.add('hidden');
-        dom.wxCityInput.value = '';
+        if (dom.wxCityPanel) dom.wxCityPanel.classList.add('hidden');
+        if (dom.wxCityInput) dom.wxCityInput.value = '';
+        if (dom.wxPageCityInput) dom.wxPageCityInput.value = '';
         triggerWeatherRefresh(true);
       });
-      dom.wxCityResults.appendChild(btn);
+      container.appendChild(btn);
     });
+  }
+
+  function renderWeatherCityOptions(list) {
+    renderWeatherCityOptionsInto(dom.wxCityResults, list);
   }
 
   function toggleWeatherCitySearch(forceOpen) {
@@ -2347,7 +2526,7 @@
     // Real-Time Rates Events (Cover Ticker Strip + View 6 Converter & Filters)
     if (dom.btnCoverRatesOpen) dom.btnCoverRatesOpen.addEventListener('click', function () { switchView('rates'); });
 
-    // Weather Pill Hover / Click-Pin / City Search Events
+    // Weather Pill Hover Preview + Click-to-Secondary-Page (#view-weather) Events
     if (dom.weatherAnchor && dom.btnCoverWeather && dom.weatherPopover) {
       dom.weatherAnchor.addEventListener('mouseenter', function () {
         if (window.innerWidth > 860) openWeatherPopover(false);
@@ -2355,15 +2534,26 @@
       dom.weatherAnchor.addEventListener('mouseleave', function () {
         scheduleCloseWeather();
       });
+      // Clicking weather pill opens the full Weather Details secondary view
       dom.btnCoverWeather.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (window.innerWidth <= 860) {
-          if (weatherOpen) closeWeatherPopover();
-          else openWeatherPopover(true);
-        } else {
-          if (weatherOpen && weatherPinned) closeWeatherPopover();
-          else openWeatherPopover(true);
+        closeWeatherPopover();
+        switchView('weather');
+      });
+      // Clicking "详情页 →" or anywhere on the popover preview body navigates to #view-weather
+      if (dom.btnWxOpenDetail) {
+        dom.btnWxOpenDetail.addEventListener('click', function (e) {
+          e.stopPropagation();
+          closeWeatherPopover();
+          switchView('weather');
+        });
+      }
+      dom.weatherPopover.addEventListener('click', function (e) {
+        if (e.target.closest('.wx-pop-actions') || e.target.closest('.wx-city-panel') || e.target.closest('.wx-pop-city-btn')) {
+          return;
         }
+        closeWeatherPopover();
+        switchView('weather');
       });
       if (dom.btnWxClose) dom.btnWxClose.addEventListener('click', function (e) { e.stopPropagation(); closeWeatherPopover(); });
       if (dom.weatherBackdrop) dom.weatherBackdrop.addEventListener('click', function () { closeWeatherPopover(); });
@@ -2371,7 +2561,8 @@
       if (dom.btnWxCityToggle) dom.btnWxCityToggle.addEventListener('click', function (e) { e.stopPropagation(); toggleWeatherCitySearch(); });
       if (dom.btnWxCityName) dom.btnWxCityName.addEventListener('click', function (e) { e.stopPropagation(); toggleWeatherCitySearch(); });
       if (dom.btnWxAutoLoc) {
-        dom.btnWxAutoLoc.addEventListener('click', function () {
+        dom.btnWxAutoLoc.addEventListener('click', function (e) {
+          e.stopPropagation();
           store.settings.weatherCity = null;
           lastWeatherCityKey = 'auto';
           persist();
@@ -2394,6 +2585,32 @@
         if (weatherOpen && dom.weatherAnchor && !dom.weatherAnchor.contains(e.target)) {
           closeWeatherPopover();
         }
+      });
+    }
+
+    // View 7: Full Weather Details Secondary Page Controls
+    if (dom.btnWxPageRefresh) {
+      dom.btnWxPageRefresh.addEventListener('click', function () { triggerWeatherRefresh(true); });
+    }
+    if (dom.btnWxPageAuto) {
+      dom.btnWxPageAuto.addEventListener('click', function () {
+        store.settings.weatherCity = null;
+        lastWeatherCityKey = 'auto';
+        persist();
+        if (dom.wxPageCityInput) dom.wxPageCityInput.value = '';
+        triggerWeatherRefresh(true);
+      });
+    }
+    if (dom.wxPageCityInput) {
+      dom.wxPageCityInput.addEventListener('input', function () {
+        var q = dom.wxPageCityInput.value.trim();
+        if (weatherSearchTimer) clearTimeout(weatherSearchTimer);
+        weatherSearchTimer = setTimeout(function () {
+          if (!Weather) return;
+          Weather.searchCities(q).then(function (list) {
+            renderWeatherCityOptionsInto(dom.wxPageCityResults, list);
+          });
+        }, 220);
       });
     }
     if (dom.btnCoverRatesMore) dom.btnCoverRatesMore.addEventListener('click', function () { switchView('rates'); });
@@ -3173,6 +3390,7 @@
       else if (e.key === '4') switchView('almanac');
       else if (e.key === '5') switchView('food');
       else if (e.key === '6') switchView('rates');
+      else if (e.key === '7') switchView('weather');
     });
   }
 
