@@ -180,6 +180,160 @@
     return list.concat(defaultHolidayCountdowns());
   }
 
+  function defaultIncomeState() {
+    return {
+      streams: [],
+      entries: [],
+      deletedStreamIds: {},
+      deletedEntryIds: {}
+    };
+  }
+
+  function parseSecFromHHMM(hhmm, fallbackSec) {
+    var parts = String(hhmm || '').split(':');
+    if (parts.length < 2) return fallbackSec;
+    var h = Number(parts[0]), m = Number(parts[1]);
+    if (isNaN(h) || isNaN(m)) return fallbackSec;
+    return Math.max(0, Math.min(86400, h * 3600 + m * 60));
+  }
+
+  function countElapsedWorkdaysBefore(year, month1Based, dayOfMonth, workDaysPerMonth) {
+    // If user counts 28+ days/month (all calendar days), count every elapsed calendar day
+    if (workDaysPerMonth >= 28) return Math.max(0, dayOfMonth - 1);
+    var count = 0;
+    for (var d = 1; d < dayOfMonth; d++) {
+      var dow = new Date(year, month1Based - 1, d, 12, 0, 0).getDay();
+      if (dow !== 0 && dow !== 6) count += 1;
+    }
+    return Math.min(count, workDaysPerMonth);
+  }
+
+  // Real-time Daily & Monthly Income Summary (designed to tick smoothly every 2 seconds)
+  function computeIncomeSummary(incomeState, nowDate) {
+    var now = nowDate instanceof Date ? nowDate : new Date();
+    var inc = (incomeState && typeof incomeState === 'object') ? incomeState : defaultIncomeState();
+    var streams = Array.isArray(inc.streams) ? inc.streams : [];
+    var entries = Array.isArray(inc.entries) ? inc.entries : [];
+
+    var todayStr = formatDateKey(now);
+    var monthPrefix = todayStr.slice(0, 7); // YYYY-MM
+    var year = now.getFullYear();
+    var month = now.getMonth() + 1;
+    var dayOfMonth = now.getDate();
+    var nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    var isWeekend = now.getDay() === 0 || now.getDay() === 6;
+
+    var streamsToday = 0;
+    var streamsMonth = 0;
+    var dailyTargetTotal = 0;
+    var breakdown = [];
+
+    streams.forEach(function (s) {
+      if (!s || s.enabled === false) return;
+      var amt = Math.max(0, Number(s.amount) || 0);
+      if (amt <= 0) return;
+
+      var mode = s.mode === 'daily' ? 'daily' : 'monthly';
+      var workDays = Math.max(1, Math.min(31, Number(s.workDaysPerMonth) || 22));
+      var dailyRate = mode === 'monthly' ? (amt / workDays) : amt;
+
+      var startSec = parseSecFromHHMM(s.startTime, 9 * 3600);
+      var endSec = parseSecFromHHMM(s.endTime, 18 * 3600);
+      if (endSec <= startSec) endSec = 24 * 3600;
+
+      // On weekends for weekday-only monthly salaries (workDays <= 23), today's salary stream pauses unless user sets 28-31 days
+      var activeToday = !(mode === 'monthly' && workDays <= 23 && isWeekend);
+      var frac = 0;
+      if (activeToday) {
+        if (nowSec <= startSec) frac = 0;
+        else if (nowSec >= endSec) frac = 1;
+        else frac = (nowSec - startSec) / (endSec - startSec);
+      }
+
+      var earnedToday = dailyRate * frac;
+      var elapsedDays = mode === 'monthly'
+        ? countElapsedWorkdaysBefore(year, month, dayOfMonth, workDays)
+        : Math.max(0, dayOfMonth - 1);
+      var earnedMonth = elapsedDays * dailyRate + earnedToday;
+      if (mode === 'monthly') earnedMonth = Math.min(amt, earnedMonth);
+
+      streamsToday += earnedToday;
+      streamsMonth += earnedMonth;
+      if (activeToday) dailyTargetTotal += dailyRate;
+
+      breakdown.push({
+        type: 'stream',
+        id: s.id,
+        icon: s.icon || '💼',
+        name: s.name || '固定收入',
+        todayAmount: earnedToday,
+        monthAmount: earnedMonth,
+        dailyRate: dailyRate,
+        progressPct: Math.round(frac * 100),
+        mode: mode,
+        activeToday: activeToday
+      });
+    });
+
+    var customToday = 0;
+    var customMonth = 0;
+    var todayEntries = [];
+    var monthEntries = [];
+
+    entries.forEach(function (e) {
+      if (!e || !e.id) return;
+      var amt = Number(e.amount) || 0;
+      var dStr = String(e.date || '');
+      if (dStr === todayStr) {
+        customToday += amt;
+        todayEntries.push(e);
+        breakdown.push({
+          type: 'entry',
+          id: e.id,
+          icon: e.icon || '💵',
+          name: (e.category ? (e.category + ' · ') : '') + (e.title || '自定义收入'),
+          todayAmount: amt,
+          monthAmount: amt,
+          time: e.time || ''
+        });
+      }
+      if (dStr.slice(0, 7) === monthPrefix) {
+        customMonth += amt;
+        monthEntries.push(e);
+      }
+    });
+
+    return {
+      todayKey: todayStr,
+      monthKey: monthPrefix,
+      todayTotal: Math.round((streamsToday + customToday) * 100) / 100,
+      monthTotal: Math.round((streamsMonth + customMonth) * 100) / 100,
+      streamsToday: Math.round(streamsToday * 100) / 100,
+      customToday: Math.round(customToday * 100) / 100,
+      streamsMonth: Math.round(streamsMonth * 100) / 100,
+      customMonth: Math.round(customMonth * 100) / 100,
+      dailyTargetTotal: Math.round(dailyTargetTotal * 100) / 100,
+      breakdown: breakdown,
+      todayEntries: todayEntries,
+      monthEntries: monthEntries,
+      hasConfigured: streams.length > 0 || entries.length > 0
+    };
+  }
+
+  function recordDeletedIncomeStream(store, id) {
+    if (!store || !id) return;
+    if (!store.income || typeof store.income !== 'object') store.income = defaultIncomeState();
+    if (!store.income.deletedStreamIds) store.income.deletedStreamIds = {};
+    store.income.deletedStreamIds[id] = Date.now();
+  }
+
+  function recordDeletedIncomeEntry(store, id) {
+    if (!store || !id) return;
+    if (!store.income || typeof store.income !== 'object') store.income = defaultIncomeState();
+    if (!store.income.deletedEntryIds) store.income.deletedEntryIds = {};
+    store.income.deletedEntryIds[id] = Date.now();
+  }
+
   function daysInMonth(year, month1Based) {
     return new Date(year, month1Based, 0).getDate();
   }
@@ -317,7 +471,7 @@
     return window.Aether.World ? window.Aether.World.createDefaultEvents() : [];
   }
 
-  function createEmptyStore(existingSettings, existingNews, existingEvents, existingFood, existingHabits, existingCountdowns) {
+  function createEmptyStore(existingSettings, existingNews, existingEvents, existingFood, existingHabits, existingCountdowns, existingIncome) {
     var today = todayKey();
     var store = {
       version: 2,
@@ -334,6 +488,7 @@
       days: {},
       habits: Array.isArray(existingHabits) ? existingHabits : defaultHabits(),
       countdowns: Array.isArray(existingCountdowns) ? existingCountdowns : defaultCountdowns(),
+      income: (existingIncome && typeof existingIncome === 'object') ? existingIncome : defaultIncomeState(),
       news: Array.isArray(existingNews) && existingNews.length ? existingNews : defaultNewsList(),
       worldEvents: Array.isArray(existingEvents) && existingEvents.length ? existingEvents : defaultWorldEventsList(),
       food: existingFood && typeof existingFood === 'object' ? existingFood : defaultFoodState()
@@ -497,6 +652,14 @@
           parsed.countdowns.push(hol);
         }
       });
+    }
+    if (!parsed.income || typeof parsed.income !== 'object') {
+      parsed.income = defaultIncomeState();
+    } else {
+      if (!Array.isArray(parsed.income.streams)) parsed.income.streams = [];
+      if (!Array.isArray(parsed.income.entries)) parsed.income.entries = [];
+      if (!parsed.income.deletedStreamIds || typeof parsed.income.deletedStreamIds !== 'object') parsed.income.deletedStreamIds = {};
+      if (!parsed.income.deletedEntryIds || typeof parsed.income.deletedEntryIds !== 'object') parsed.income.deletedEntryIds = {};
     }
     ensureDay(parsed, todayKey());
     return parsed;
@@ -683,6 +846,11 @@
     var blockedSet = {};
     (lFood.blockedIds || []).concat(rFood.blockedIds || []).forEach(function (id) { blockedSet[id] = true; });
 
+    var lInc = localStore.income || defaultIncomeState();
+    var rInc = remoteStore.income || defaultIncomeState();
+    var delIncStreams = mergeTombstones(lInc.deletedStreamIds, rInc.deletedStreamIds);
+    var delIncEntries = mergeTombstones(lInc.deletedEntryIds, rInc.deletedEntryIds);
+
     var merged = {
       version: 2,
       isDemo: Boolean(localStore.isDemo && remoteStore.isDemo),
@@ -698,6 +866,12 @@
       days: mergedDays,
       habits: mergeById(localStore.habits || [], remoteStore.habits || [], deletedHabitIds, preferLocal),
       countdowns: mergeById(localStore.countdowns || [], remoteStore.countdowns || [], deletedCountdownIds, preferLocal),
+      income: {
+        streams: mergeById(lInc.streams || [], rInc.streams || [], delIncStreams, preferLocal),
+        entries: mergeById(lInc.entries || [], rInc.entries || [], delIncEntries, preferLocal),
+        deletedStreamIds: delIncStreams,
+        deletedEntryIds: delIncEntries
+      },
       news: mergeById(localStore.news || [], remoteStore.news || [], deletedNewsIds, preferLocal),
       worldEvents: mergeById(localStore.worldEvents || [], remoteStore.worldEvents || [], deletedEventIds, preferLocal),
       food: {
@@ -809,6 +983,10 @@
     defaultHabits: defaultHabits,
     defaultHolidayCountdowns: defaultHolidayCountdowns,
     defaultCountdowns: defaultCountdowns,
+    defaultIncomeState: defaultIncomeState,
+    computeIncomeSummary: computeIncomeSummary,
+    recordDeletedIncomeStream: recordDeletedIncomeStream,
+    recordDeletedIncomeEntry: recordDeletedIncomeEntry,
     getHabitProgress: getHabitProgress,
     stepHabitProgress: stepHabitProgress,
     isHabitDone: isHabitDone,

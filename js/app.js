@@ -85,6 +85,13 @@
   var lastWeatherCityKey = '';
   var dirtyBarDismissedAtCount = 0;
 
+  // Daily & Monthly Income Ticker UI State (Updates Every 2 Seconds)
+  var incomeTickerIdx = 0;
+  var incomeTickerTimer = null;
+  var incomeEntryFilter = 'month'; // 'month' | 'today' | 'all'
+  var lastDisplayedTodayIncome = -1;
+  var incEntryIcon = '✨';
+
   // Timer State
   var timer = {
     mode: 'focus',
@@ -340,6 +347,52 @@
     dom.cdInColor = $('cd-in-color');
     dom.cdEmojiBar = $('cd-emoji-bar');
     dom.btnCdSubmit = $('btn-cd-submit');
+
+    // Daily & Monthly Income Bar + Modals
+    dom.btnCoverIncomeOpen = $('btn-cover-income-open');
+    dom.coverIncSummaryTrigger = $('cover-inc-summary-trigger');
+    dom.coverIncToday = $('cover-inc-today');
+    dom.coverIncMonth = $('cover-inc-month');
+    dom.coverIncTicker = $('cover-inc-ticker');
+    dom.coverIncTickerText = $('cover-inc-ticker-text');
+    dom.btnCoverAddIncome = $('btn-cover-add-income');
+    dom.btnCoverIncomeMgr = $('btn-cover-income-mgr');
+    dom.incEntryDialog = $('income-entry-dialog');
+    dom.incEntryTitle = $('inc-entry-title');
+    dom.formIncEntry = $('form-income-entry');
+    dom.btnCloseIncEntry = $('btn-close-inc-entry');
+    dom.btnCancelIncEntry = $('btn-cancel-inc-entry');
+    dom.incEId = $('inc-e-id');
+    dom.incEAmount = $('inc-e-amount');
+    dom.incQuickAmts = $('inc-quick-amts');
+    dom.incCatBar = $('inc-cat-bar');
+    dom.incETitle = $('inc-e-title');
+    dom.incEDate = $('inc-e-date');
+    dom.incECat = $('inc-e-cat');
+    dom.incENote = $('inc-e-note');
+    dom.btnIncEntrySubmit = $('btn-inc-entry-submit');
+    dom.incMgrDialog = $('income-manager-dialog');
+    dom.btnCloseIncMgr = $('btn-close-inc-mgr');
+    dom.incMgrToday = $('inc-mgr-today');
+    dom.incMgrTodaySub = $('inc-mgr-today-sub');
+    dom.incMgrMonthLbl = $('inc-mgr-month-lbl');
+    dom.incMgrMonth = $('inc-mgr-month');
+    dom.incMgrMonthSub = $('inc-mgr-month-sub');
+    dom.btnToggleStreamForm = $('btn-toggle-stream-form');
+    dom.formIncStream = $('form-income-stream');
+    dom.incSId = $('inc-s-id');
+    dom.incSName = $('inc-s-name');
+    dom.incSMode = $('inc-s-mode');
+    dom.incSAmount = $('inc-s-amount');
+    dom.incSDays = $('inc-s-days');
+    dom.incSStart = $('inc-s-start');
+    dom.incSEnd = $('inc-s-end');
+    dom.btnIncStreamSubmit = $('btn-inc-stream-submit');
+    dom.btnIncS24h = $('btn-inc-s-24h');
+    dom.btnCancelStreamForm = $('btn-cancel-stream-form');
+    dom.incStreamList = $('inc-stream-list');
+    dom.btnMgrAddEntry = $('btn-mgr-add-entry');
+    dom.incEntryList = $('inc-entry-list');
 
     dom.toggleYaml = $('toggle-yaml');
     dom.toggleBriefing = $('toggle-briefing');
@@ -1836,6 +1889,7 @@
     renderTodos();
     renderHabits();
     renderCountdowns();
+    renderCoverIncomeBar(false);
     renderMarkdown();
     if (activeView === 'cover') renderCoverView();
     if (activeView === 'world') renderWorldView();
@@ -2757,6 +2811,207 @@
     }, 30 * 60 * 1000);
   }
 
+  /* ========================================================================
+     Daily & Monthly Income Live 2-Second Ticker + Custom Entry & Stream Modals
+     ======================================================================== */
+
+  function formatMoney(val) {
+    var n = Number(val) || 0;
+    return '¥' + n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function renderCoverIncomeBar(advanceTicker) {
+    if (!dom.coverIncToday || !Storage.computeIncomeSummary) return;
+    var sum = Storage.computeIncomeSummary(store.income, new Date());
+
+    dom.coverIncToday.textContent = formatMoney(sum.todayTotal);
+    dom.coverIncMonth.textContent = formatMoney(sum.monthTotal);
+
+    if (lastDisplayedTodayIncome >= 0 && sum.todayTotal > lastDisplayedTodayIncome + 0.004) {
+      dom.coverIncToday.classList.add('tick-flash');
+      setTimeout(function () { if (dom.coverIncToday) dom.coverIncToday.classList.remove('tick-flash'); }, 500);
+    }
+    lastDisplayedTodayIncome = sum.todayTotal;
+
+    // Build 2-second rotating detail messages from configured streams + today's entries
+    var slides = [];
+    sum.breakdown.forEach(function (item) {
+      if (item.type === 'stream') {
+        var extra = item.activeToday
+          ? ('今日已入账 ' + formatMoney(item.todayAmount) + ' (' + item.progressPct + '%) · 日均 ' + formatMoney(item.dailyRate))
+          : ('非计薪日（本月累计 ' + formatMoney(item.monthAmount) + '）');
+        slides.push(item.icon + ' ' + item.name + ' · ' + extra);
+      } else {
+        slides.push(item.icon + ' 今日新增 · ' + item.name + ' +' + formatMoney(item.todayAmount));
+      }
+    });
+    if (sum.hasConfigured) {
+      slides.push('📊 本月累计 ' + formatMoney(sum.monthTotal) + '（固定 ' + formatMoney(sum.streamsMonth) + ' + 自定义 ' + formatMoney(sum.customMonth) + '）');
+    }
+
+    if (!slides.length) {
+      dom.coverIncTickerText.textContent = '点击「+ 记收入」添加自定义金额，或点「⚙ 明细与汇总」设置月薪/日薪开启每 2 秒实时显示';
+    } else {
+      if (advanceTicker) incomeTickerIdx = (incomeTickerIdx + 1) % slides.length;
+      else incomeTickerIdx = incomeTickerIdx % slides.length;
+      var nextMsg = slides[incomeTickerIdx];
+      if (dom.coverIncTickerText.textContent !== nextMsg) {
+        dom.coverIncTickerText.style.animation = 'none';
+        void dom.coverIncTickerText.offsetWidth;
+        dom.coverIncTickerText.textContent = nextMsg;
+        dom.coverIncTickerText.style.animation = '';
+      }
+    }
+
+    // If Income Manager modal is open, keep its live counters ticking every 2 seconds too
+    if (dom.incMgrDialog && dom.incMgrDialog.open) {
+      dom.incMgrToday.textContent = formatMoney(sum.todayTotal);
+      dom.incMgrTodaySub.textContent = '固定实时 ' + formatMoney(sum.streamsToday) + ' · 自定义 ' + formatMoney(sum.customToday);
+      dom.incMgrMonthLbl.textContent = sum.monthKey;
+      dom.incMgrMonth.textContent = formatMoney(sum.monthTotal);
+      dom.incMgrMonthSub.textContent = '固定累计 ' + formatMoney(sum.streamsMonth) + ' · 自定义 ' + formatMoney(sum.customMonth);
+    }
+  }
+
+  function openIncomeEntryModal(entry) {
+    if (!dom.incEntryDialog) return;
+    var isEdit = Boolean(entry);
+    dom.incEntryTitle.textContent = isEdit ? '编辑自定义收入' : '添加自定义收入';
+    dom.btnIncEntrySubmit.textContent = isEdit ? '保存修改' : '保存并计入日/月汇总';
+    dom.incEId.value = isEdit ? (entry.id || '') : '';
+    dom.incEAmount.value = isEdit ? String(entry.amount || '') : '';
+    dom.incETitle.value = isEdit ? (entry.title || '') : '';
+    dom.incEDate.value = isEdit ? (entry.date || Storage.todayKey()) : Storage.todayKey();
+    dom.incECat.value = isEdit ? (entry.category || '副业') : '副业';
+    dom.incENote.value = isEdit ? (entry.note || '') : '';
+    incEntryIcon = isEdit ? (entry.icon || '💵') : '✨';
+    dom.incEntryDialog.showModal();
+    setTimeout(function () { dom.incEAmount.focus(); }, 30);
+  }
+
+  function openIncomeStreamForm(stream) {
+    if (!dom.formIncStream) return;
+    var isEdit = Boolean(stream);
+    dom.formIncStream.classList.remove('hidden');
+    dom.btnIncStreamSubmit.textContent = isEdit ? '保存修改' : '保存固定收入项';
+    dom.incSId.value = isEdit ? (stream.id || '') : '';
+    dom.incSName.value = isEdit ? (stream.name || '') : '';
+    dom.incSMode.value = isEdit ? (stream.mode || 'monthly') : 'monthly';
+    dom.incSAmount.value = isEdit ? String(stream.amount || '') : '';
+    dom.incSDays.value = isEdit ? String(stream.workDaysPerMonth || 22) : '22';
+    dom.incSStart.value = isEdit ? (stream.startTime || '09:00') : '09:00';
+    dom.incSEnd.value = isEdit ? (stream.endTime || '18:00') : '18:00';
+    setTimeout(function () { dom.incSName.focus(); }, 20);
+  }
+
+  function renderIncomeManager() {
+    if (!dom.incStreamList || !dom.incEntryList) return;
+    var sum = Storage.computeIncomeSummary(store.income, new Date());
+    dom.incMgrToday.textContent = formatMoney(sum.todayTotal);
+    dom.incMgrTodaySub.textContent = '固定实时 ' + formatMoney(sum.streamsToday) + ' · 自定义 ' + formatMoney(sum.customToday);
+    dom.incMgrMonthLbl.textContent = sum.monthKey;
+    dom.incMgrMonth.textContent = formatMoney(sum.monthTotal);
+    dom.incMgrMonthSub.textContent = '固定累计 ' + formatMoney(sum.streamsMonth) + ' · 自定义 ' + formatMoney(sum.customMonth);
+
+    // Streams list
+    var streams = (store.income && Array.isArray(store.income.streams)) ? store.income.streams : [];
+    dom.incStreamList.innerHTML = '';
+    if (!streams.length) {
+      dom.incStreamList.innerHTML = '<li class="todo-empty"><span class="mono">NO FIXED STREAM</span>点击右上角「+ 添加固定收入」配置月薪/日薪，封面即每 2 秒实时跳动累计</li>';
+    } else {
+      streams.forEach(function (s) {
+        var bInfo = sum.breakdown.find(function (b) { return b.type === 'stream' && b.id === s.id; });
+        var modeDesc = s.mode === 'daily'
+          ? ('日薪 ' + formatMoney(s.amount) + '/天')
+          : ('月薪 ' + formatMoney(s.amount) + '/月 · ' + (s.workDaysPerMonth || 22) + '天');
+        var li = document.createElement('li');
+        li.className = 'inc-row';
+        li.innerHTML =
+          '<span class="inc-row-ico" aria-hidden="true">' + Markdown.escapeHtml(s.icon || '💼') + '</span>' +
+          '<div class="inc-row-main">' +
+            '<span class="inc-row-title">' + Markdown.escapeHtml(s.name) + '</span>' +
+            '<span class="inc-row-meta mono">' + Markdown.escapeHtml(modeDesc + ' · ' + (s.startTime || '09:00') + '–' + (s.endTime || '18:00')) + '</span>' +
+          '</div>' +
+          '<span class="inc-row-amt mono">今日 ' + formatMoney(bInfo ? bInfo.todayAmount : 0) + '</span>' +
+          '<button type="button" class="hc-edit-btn" title="编辑固定收入" aria-label="编辑">✎</button>' +
+          '<button type="button" class="hc-del-btn" title="删除固定收入" aria-label="删除">✕</button>';
+
+        li.querySelector('.hc-edit-btn').addEventListener('click', function () { openIncomeStreamForm(s); });
+        li.querySelector('.hc-del-btn').addEventListener('click', function () {
+          store.income.streams = store.income.streams.filter(function (x) { return x.id !== s.id; });
+          Storage.recordDeletedIncomeStream(store, s.id);
+          persist();
+          renderIncomeManager();
+          renderCoverIncomeBar(false);
+          showToast('已删除固定收入：' + s.name);
+        });
+        dom.incStreamList.appendChild(li);
+      });
+    }
+
+    // Custom entries list
+    var allEntries = (store.income && Array.isArray(store.income.entries)) ? store.income.entries.slice() : [];
+    allEntries.sort(function (a, b) {
+      var da = String(a.date || '') + ' ' + String(a.time || '');
+      var db = String(b.date || '') + ' ' + String(b.time || '');
+      if (da !== db) return da > db ? -1 : 1;
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    });
+    var filtered = allEntries.filter(function (e) {
+      if (incomeEntryFilter === 'today') return e.date === sum.todayKey;
+      if (incomeEntryFilter === 'month') return String(e.date || '').slice(0, 7) === sum.monthKey;
+      return true;
+    });
+
+    dom.incEntryList.innerHTML = '';
+    if (!filtered.length) {
+      dom.incEntryList.innerHTML = '<li class="todo-empty"><span class="mono">NO INCOME ENTRY</span>当前范围暂无自定义收入记录，点「+ 记一笔」快速添加</li>';
+    } else {
+      filtered.forEach(function (e) {
+        var li = document.createElement('li');
+        li.className = 'inc-row';
+        li.innerHTML =
+          '<span class="inc-row-ico" aria-hidden="true">' + Markdown.escapeHtml(e.icon || '💵') + '</span>' +
+          '<div class="inc-row-main">' +
+            '<span class="inc-row-title">' + Markdown.escapeHtml((e.category ? ('[' + e.category + '] ') : '') + e.title) + '</span>' +
+            '<span class="inc-row-meta mono">' + Markdown.escapeHtml((e.date || '') + (e.time ? (' ' + e.time) : '') + (e.note ? (' · ' + e.note) : '')) + '</span>' +
+          '</div>' +
+          '<span class="inc-row-amt mono">+' + formatMoney(e.amount) + '</span>' +
+          '<button type="button" class="hc-edit-btn" title="编辑此笔收入" aria-label="编辑">✎</button>' +
+          '<button type="button" class="hc-del-btn" title="删除此笔收入" aria-label="删除">✕</button>';
+
+        li.querySelector('.hc-edit-btn').addEventListener('click', function () { openIncomeEntryModal(e); });
+        li.querySelector('.hc-del-btn').addEventListener('click', function () {
+          store.income.entries = store.income.entries.filter(function (x) { return x.id !== e.id; });
+          Storage.recordDeletedIncomeEntry(store, e.id);
+          persist();
+          renderIncomeManager();
+          renderCoverIncomeBar(false);
+          showToast('已删除收入记录：' + e.title);
+        });
+        dom.incEntryList.appendChild(li);
+      });
+    }
+  }
+
+  function openIncomeManagerModal() {
+    if (!dom.incMgrDialog) return;
+    renderIncomeManager();
+    dom.incMgrDialog.showModal();
+  }
+
+  function initIncomeModule() {
+    renderCoverIncomeBar(false);
+    if (incomeTickerTimer) clearInterval(incomeTickerTimer);
+    // Live 2-second update for real-time daily/monthly totals + rotating breakdown details
+    incomeTickerTimer = setInterval(function () {
+      if (document.visibilityState === 'hidden') return;
+      if (activeView === 'cover' || (dom.incMgrDialog && dom.incMgrDialog.open)) {
+        renderCoverIncomeBar(true);
+      }
+    }, 2000);
+  }
+
   function initReminderModule() {
     if (!Reminder) return;
     Reminder.startScheduler({
@@ -2848,6 +3103,141 @@
         }
       });
     });
+
+    // Daily & Monthly Income Bar + Quick-Add & Manager Modals
+    if (dom.btnCoverAddIncome) {
+      dom.btnCoverAddIncome.addEventListener('click', function () { openIncomeEntryModal(null); });
+    }
+    if (dom.btnCoverIncomeOpen) {
+      dom.btnCoverIncomeOpen.addEventListener('click', openIncomeManagerModal);
+    }
+    if (dom.btnCoverIncomeMgr) {
+      dom.btnCoverIncomeMgr.addEventListener('click', openIncomeManagerModal);
+    }
+    if (dom.coverIncTicker) {
+      dom.coverIncTicker.addEventListener('click', openIncomeManagerModal);
+    }
+    if (dom.coverIncSummaryTrigger) {
+      dom.coverIncSummaryTrigger.addEventListener('click', openIncomeManagerModal);
+    }
+
+    if (dom.incEntryDialog) {
+      dom.btnCloseIncEntry.addEventListener('click', function () { dom.incEntryDialog.close(); });
+      dom.btnCancelIncEntry.addEventListener('click', function () { dom.incEntryDialog.close(); });
+      dom.incEntryDialog.addEventListener('click', function (e) { if (e.target === dom.incEntryDialog) dom.incEntryDialog.close(); });
+      dom.incQuickAmts.querySelectorAll('[data-inc-amt]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var cur = Number(dom.incEAmount.value) || 0;
+          var add = Number(b.dataset.incAmt) || 0;
+          dom.incEAmount.value = String(Math.round((cur + add) * 100) / 100);
+        });
+      });
+      dom.incCatBar.querySelectorAll('[data-inc-cat]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          dom.incECat.value = b.dataset.incCat;
+          incEntryIcon = b.dataset.incIco || '💵';
+          if (!dom.incETitle.value.trim()) dom.incETitle.value = b.dataset.incCat + '入账';
+        });
+      });
+      dom.formIncEntry.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var amt = Math.round((Number(dom.incEAmount.value) || 0) * 100) / 100;
+        var title = (dom.incETitle.value || '').trim();
+        var date = dom.incEDate.value || Storage.todayKey();
+        if (amt <= 0 || !title) { showToast('请输入大于 0 的金额与收入名称', 'warn'); return; }
+        if (!store.income || typeof store.income !== 'object') store.income = Storage.defaultIncomeState();
+        var editId = (dom.incEId.value || '').trim();
+        var existing = editId ? store.income.entries.find(function (x) { return x.id === editId; }) : null;
+        if (existing) {
+          Object.assign(existing, {
+            amount: amt,
+            title: title,
+            category: (dom.incECat.value || '其他').trim(),
+            icon: incEntryIcon,
+            date: date,
+            note: (dom.incENote.value || '').trim(),
+            updatedAt: Date.now()
+          });
+          showToast('已更新收入：' + title + ' ' + formatMoney(amt), 'success');
+        } else {
+          store.income.entries.unshift({
+            id: Storage.uid('inc_e'),
+            amount: amt,
+            title: title,
+            category: (dom.incECat.value || '其他').trim(),
+            icon: incEntryIcon,
+            date: date,
+            time: formatHHMM(new Date()),
+            note: (dom.incENote.value || '').trim(),
+            updatedAt: Date.now()
+          });
+          showToast('💰 已记入收入 +' + formatMoney(amt) + '（' + title + '）', 'success');
+        }
+        persist();
+        dom.incEntryDialog.close();
+        renderCoverIncomeBar(false);
+        if (dom.incMgrDialog && dom.incMgrDialog.open) renderIncomeManager();
+      });
+    }
+
+    if (dom.incMgrDialog) {
+      dom.btnCloseIncMgr.addEventListener('click', function () { dom.incMgrDialog.close(); });
+      dom.incMgrDialog.addEventListener('click', function (e) { if (e.target === dom.incMgrDialog) dom.incMgrDialog.close(); });
+      dom.btnMgrAddEntry.addEventListener('click', function () { openIncomeEntryModal(null); });
+      dom.btnToggleStreamForm.addEventListener('click', function () {
+        if (dom.formIncStream.classList.contains('hidden')) openIncomeStreamForm(null);
+        else dom.formIncStream.classList.add('hidden');
+      });
+      dom.btnCancelStreamForm.addEventListener('click', function () { dom.formIncStream.classList.add('hidden'); });
+      dom.btnIncS24h.addEventListener('click', function () {
+        dom.incSStart.value = '00:00';
+        dom.incSEnd.value = '23:59';
+        dom.incSDays.value = '30';
+        showToast('已设为全天 24 小时计薪（每 2 秒全天候跳动）');
+      });
+      dom.formIncStream.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = (dom.incSName.value || '').trim();
+        var amt = Math.round((Number(dom.incSAmount.value) || 0) * 100) / 100;
+        if (!name || amt <= 0) { showToast('请填写项目名称和有效金额', 'warn'); return; }
+        if (!store.income || typeof store.income !== 'object') store.income = Storage.defaultIncomeState();
+        var editId = (dom.incSId.value || '').trim();
+        var mode = dom.incSMode.value === 'daily' ? 'daily' : 'monthly';
+        var days = Math.max(1, Math.min(31, Number(dom.incSDays.value) || 22));
+        var startTime = dom.incSStart.value || '09:00';
+        var endTime = dom.incSEnd.value || '18:00';
+        var existing = editId ? store.income.streams.find(function (x) { return x.id === editId; }) : null;
+        if (existing) {
+          Object.assign(existing, { name: name, mode: mode, amount: amt, workDaysPerMonth: days, startTime: startTime, endTime: endTime, updatedAt: Date.now() });
+          showToast('已更新固定收入：' + name, 'success');
+        } else {
+          store.income.streams.push({
+            id: Storage.uid('inc_s'),
+            name: name,
+            icon: mode === 'daily' ? '📆' : '💼',
+            mode: mode,
+            amount: amt,
+            workDaysPerMonth: days,
+            startTime: startTime,
+            endTime: endTime,
+            enabled: true,
+            updatedAt: Date.now()
+          });
+          showToast('已添加固定收入：' + name + '（封面每 2 秒实时更新）', 'success');
+        }
+        persist();
+        dom.formIncStream.classList.add('hidden');
+        renderIncomeManager();
+        renderCoverIncomeBar(false);
+      });
+      dom.incMgrDialog.querySelectorAll('[data-inc-filter]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          incomeEntryFilter = b.dataset.incFilter || 'month';
+          dom.incMgrDialog.querySelectorAll('[data-inc-filter]').forEach(function (x) { x.classList.toggle('active', x === b); });
+          renderIncomeManager();
+        });
+      });
+    }
 
     // Real-Time Rates Events (Cover Ticker Strip + View 6 Converter & Filters)
     if (dom.btnCoverRatesOpen) dom.btnCoverRatesOpen.addEventListener('click', function () { switchView('rates'); });
@@ -3206,7 +3596,7 @@
     dom.btnJumpToday.addEventListener('click', function () { selectDate(Storage.todayKey()); });
 
     dom.btnClearDemo.addEventListener('click', function () {
-      store = Storage.createEmptyStore(store.settings, store.news, store.worldEvents, store.food, store.habits, store.countdowns);
+      store = Storage.createEmptyStore(store.settings, store.news, store.worldEvents, store.food, store.habits, store.countdowns, store.income);
       persist(); selectedDate = Storage.todayKey(); resetTimer(); renderAll();
       showToast('已清空示例待办，开始你的真实记录！', 'success');
     });
@@ -3910,7 +4300,7 @@
     document.addEventListener('keydown', function (e) {
       var tag = document.activeElement && document.activeElement.tagName;
       var isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      var anyModalOpen = dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open || dom.todoModal.open || dom.remAlertDialog.open || (dom.addHabitDialog && dom.addHabitDialog.open) || (dom.addCdDialog && dom.addCdDialog.open);
+      var anyModalOpen = dom.settingsDialog.open || dom.addEventDialog.open || dom.addNewsDialog.open || dom.addFoodDialog.open || dom.todoModal.open || dom.remAlertDialog.open || (dom.addHabitDialog && dom.addHabitDialog.open) || (dom.addCdDialog && dom.addCdDialog.open) || (dom.incEntryDialog && dom.incEntryDialog.open) || (dom.incMgrDialog && dom.incMgrDialog.open);
       if (e.key === 'Escape') {
         if (weatherOpen) { closeWeatherPopover(); return; }
         if (!dom.hudOverlay.classList.contains('hidden')) { dom.hudOverlay.classList.add('hidden'); return; }
@@ -3952,6 +4342,7 @@
     initReminderModule();
     initRatesModule();
     initWeatherModule();
+    initIncomeModule();
     loadHistoryForDate(selectedDate, false);
     switchView('cover');
     renderAll();

@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="apple-touch-icon" href="assets/icon.svg">
   <title>AETHER // 效率与世界简报工作台</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130h">
+  <link rel="stylesheet" href="css/styles.css?v=20261130i">
 </head>
 <body data-timer-mode="focus" data-timer-state="idle">
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -207,6 +207,29 @@
             <span class="kpi-chip kpi-red">番茄 <strong class="mono" id="cover-kpi-pomos">0</strong></span>
             <span class="kpi-chip kpi-green">待办 <strong class="mono" id="cover-kpi-tasks">0/0</strong></span>
           </div>
+        </div>
+      </section>
+
+      <!-- Live Daily & Monthly Income Bar (Ticks & Cycles Breakdown Every 2 Seconds) -->
+      <section class="cover-income-bar" aria-label="每日收入实时看板">
+        <button type="button" class="income-bar-lead" id="btn-cover-income-open" title="查看每日/每月收入汇总与明细设置">
+          <span class="income-live-dot" id="cover-inc-dot"></span>
+          <span>每日收入</span>
+          <em class="mono">2s</em>
+        </button>
+
+        <div class="income-summary-pills" id="cover-inc-summary-trigger" role="button" tabindex="0" title="点击查看详细收入明细与日/月汇总">
+          <span class="inc-sum-chip inc-today">今日 <strong class="mono" id="cover-inc-today">¥0.00</strong></span>
+          <span class="inc-sum-chip inc-month">本月 <strong class="mono" id="cover-inc-month">¥0.00</strong></span>
+        </div>
+
+        <button type="button" class="income-ticker-slot" id="cover-inc-ticker" title="每 2 秒实时轮播已配置的收入明细，点击管理明细">
+          <span class="inc-tick-text" id="cover-inc-ticker-text">点击「+ 记收入」添加自定义金额，或点「⚙ 明细与汇总」设置月薪/日薪开启每 2 秒实时显示</span>
+        </button>
+
+        <div class="income-bar-right">
+          <button type="button" class="btn-income-add btn-xs" id="btn-cover-add-income">+ 记收入</button>
+          <button type="button" class="enter-chip enter-yellow" id="btn-cover-income-mgr">⚙ 明细与汇总</button>
         </div>
       </section>
 
@@ -1747,6 +1770,147 @@
     </form>
   </dialog>
 
+  <!-- Quick Add / Edit Custom Income Entry Modal -->
+  <dialog class="cockpit-dialog" id="income-entry-dialog" aria-labelledby="inc-entry-title">
+    <form class="dialog-shell" id="form-income-entry">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-yellow mono">INCOME +</span>
+          <h3 id="inc-entry-title">添加自定义收入</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-inc-entry" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <input type="hidden" id="inc-e-id" value="">
+
+        <label class="cfg-input-group">
+          <span>收入金额（人民币 ¥）*</span>
+          <input type="number" id="inc-e-amount" class="inc-big-amount mono" required min="0.01" max="99999999" step="0.01" placeholder="输入自定义金额，如 188.50">
+        </label>
+
+        <div class="inc-quick-amts" id="inc-quick-amts">
+          <span>快捷金额：</span>
+          <button type="button" class="conv-preset-btn mono" data-inc-amt="50">+50</button>
+          <button type="button" class="conv-preset-btn mono" data-inc-amt="100">+100</button>
+          <button type="button" class="conv-preset-btn mono" data-inc-amt="200">+200</button>
+          <button type="button" class="conv-preset-btn mono" data-inc-amt="500">+500</button>
+          <button type="button" class="conv-preset-btn mono" data-inc-amt="1000">+1000</button>
+        </div>
+
+        <div class="hc-preset-block">
+          <span class="hc-preset-lbl">收入类别（点选快捷填入）：</span>
+          <div class="hc-preset-grid" id="inc-cat-bar">
+            <button type="button" class="hc-preset-chip" data-inc-cat="工资" data-inc-ico="💼">💼 工资</button>
+            <button type="button" class="hc-preset-chip" data-inc-cat="副业" data-inc-ico="✨">✨ 副业</button>
+            <button type="button" class="hc-preset-chip" data-inc-cat="奖金" data-inc-ico="🎁">🎁 奖金</button>
+            <button type="button" class="hc-preset-chip" data-inc-cat="理财" data-inc-ico="📈">📈 理财</button>
+            <button type="button" class="hc-preset-chip" data-inc-cat="红包" data-inc-ico="🧧">🧧 红包</button>
+            <button type="button" class="hc-preset-chip" data-inc-cat="其他" data-inc-ico="💵">💵 其他</button>
+          </div>
+        </div>
+
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group"><span>收入名称 / 明细 *</span><input type="text" id="inc-e-title" required maxlength="40" placeholder="例如：副业接单 / 基金分红 / 日结报酬..."></label>
+          <label class="cfg-input-group"><span>入账日期 *</span><input type="date" id="inc-e-date" required></label>
+        </div>
+
+        <div class="cfg-grid-2">
+          <label class="cfg-input-group"><span>类别标签</span><input type="text" id="inc-e-cat" maxlength="12" value="副业" placeholder="工资 / 副业 / 奖金"></label>
+          <label class="cfg-input-group"><span>备注（可选）</span><input type="text" id="inc-e-note" maxlength="80" placeholder="补充说明..."></label>
+        </div>
+
+        <div class="cfg-inline-actions">
+          <button type="submit" class="btn-primary btn-sm" id="btn-inc-entry-submit">保存并计入日/月汇总</button>
+          <button type="button" class="btn-secondary btn-sm" id="btn-cancel-inc-entry">取消</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Income Breakdown Manager & Daily/Monthly Summary Modal -->
+  <dialog class="cockpit-dialog income-mgr-dialog" id="income-manager-dialog" aria-labelledby="inc-mgr-title">
+    <div class="dialog-shell">
+      <div class="dialog-header">
+        <div>
+          <span class="panel-badge badge-yellow mono">INCOME HUB</span>
+          <h3 id="inc-mgr-title">每日收入明细与月度汇总</h3>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-inc-mgr" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <div class="dialog-body">
+        <!-- Daily & Monthly Summary Cards -->
+        <div class="inc-mgr-summary-grid">
+          <div class="inc-sum-card gold">
+            <span class="inc-sc-lbl">📅 今日收入汇总（每 2 秒实时更新）</span>
+            <strong class="inc-sc-val mono" id="inc-mgr-today">¥0.00</strong>
+            <span class="inc-sc-sub mono" id="inc-mgr-today-sub">固定实时 ¥0.00 · 自定义 ¥0.00</span>
+          </div>
+          <div class="inc-sum-card green">
+            <span class="inc-sc-lbl">🗓️ 本月收入汇总（<em id="inc-mgr-month-lbl">--</em>）</span>
+            <strong class="inc-sc-val mono" id="inc-mgr-month">¥0.00</strong>
+            <span class="inc-sc-sub mono" id="inc-mgr-month-sub">固定累计 ¥0.00 · 自定义 ¥0.00</span>
+          </div>
+        </div>
+
+        <!-- Section A: Fixed / Recurring Income Streams (Drives 2s Live Ticker) -->
+        <section class="cfg-section">
+          <div class="inc-sec-head">
+            <h4>💼 固定 / 周期收入明细（设置后封面每 2 秒实时跳动与轮播）</h4>
+            <button type="button" class="btn-blue-soft btn-xs" id="btn-toggle-stream-form">+ 添加固定收入</button>
+          </div>
+
+          <form class="inc-stream-form hidden" id="form-income-stream">
+            <input type="hidden" id="inc-s-id" value="">
+            <div class="cfg-grid-3">
+              <label class="cfg-input-group"><span>项目名称 *</span><input type="text" id="inc-s-name" required maxlength="24" placeholder="如 基本月薪 / 租金 / 日薪"></label>
+              <label class="cfg-input-group">
+                <span>计薪方式</span>
+                <select id="inc-s-mode">
+                  <option value="monthly">按月薪（元/月）</option>
+                  <option value="daily">按日薪（元/天）</option>
+                </select>
+              </label>
+              <label class="cfg-input-group"><span>金额（¥）*</span><input type="number" id="inc-s-amount" required min="1" max="99999999" step="0.01" placeholder="如 15000"></label>
+            </div>
+            <div class="cfg-grid-3">
+              <label class="cfg-input-group"><span>每月计薪天数</span><input type="number" id="inc-s-days" min="1" max="31" value="22" title="22=工作日，30=全月每天"></label>
+              <label class="cfg-input-group"><span>每日开始计薪</span><input type="time" id="inc-s-start" value="09:00"></label>
+              <label class="cfg-input-group"><span>每日结束计薪</span><input type="time" id="inc-s-end" value="18:00"></label>
+            </div>
+            <div class="cfg-inline-actions">
+              <button type="submit" class="btn-primary btn-xs" id="btn-inc-stream-submit">保存固定收入项</button>
+              <button type="button" class="btn-secondary btn-xs" id="btn-inc-s-24h">设为全天 24 小时计薪</button>
+              <button type="button" class="btn-ghost btn-xs" id="btn-cancel-stream-form">收起</button>
+            </div>
+          </form>
+
+          <ul class="inc-mgr-list" id="inc-stream-list"></ul>
+        </section>
+
+        <!-- Section B: Custom Income Entries Log -->
+        <section class="cfg-section">
+          <div class="inc-sec-head">
+            <h4>💵 自定义收入记录明细</h4>
+            <div class="inc-entry-tools">
+              <div class="cover-scope-pills" role="tablist" aria-label="收入筛选">
+                <button type="button" class="cover-scope-btn active" data-inc-filter="month">本月</button>
+                <button type="button" class="cover-scope-btn" data-inc-filter="today">今日</button>
+                <button type="button" class="cover-scope-btn" data-inc-filter="all">全部</button>
+              </div>
+              <button type="button" class="btn-primary btn-xs" id="btn-mgr-add-entry">+ 记一笔</button>
+            </div>
+          </div>
+          <ul class="inc-mgr-list" id="inc-entry-list"></ul>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
   <div class="weather-backdrop hidden" id="weather-backdrop" aria-hidden="true"></div>
   <div class="sync-dirty-bar hidden" id="sync-dirty-bar" role="status" aria-live="polite">
     <span class="sync-dirty-dot" aria-hidden="true"></span>
@@ -1756,17 +1920,17 @@
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <script defer src="js/almanac.js?v=20261130h"></script>
-  <script defer src="js/world.js?v=20261130h"></script>
-  <script defer src="js/news.js?v=20261130h"></script>
-  <script defer src="js/food.js?v=20261130h"></script>
-  <script defer src="js/rates.js?v=20261130h"></script>
-  <script defer src="js/weather.js?v=20261130h"></script>
-  <script defer src="js/storage.js?v=20261130h"></script>
-  <script defer src="js/sync.js?v=20261130h"></script>
-  <script defer src="js/reminder.js?v=20261130h"></script>
-  <script defer src="js/audio.js?v=20261130h"></script>
-  <script defer src="js/markdown.js?v=20261130h"></script>
-  <script defer src="js/app.js?v=20261130h"></script>
+  <script defer src="js/almanac.js?v=20261130i"></script>
+  <script defer src="js/world.js?v=20261130i"></script>
+  <script defer src="js/news.js?v=20261130i"></script>
+  <script defer src="js/food.js?v=20261130i"></script>
+  <script defer src="js/rates.js?v=20261130i"></script>
+  <script defer src="js/weather.js?v=20261130i"></script>
+  <script defer src="js/storage.js?v=20261130i"></script>
+  <script defer src="js/sync.js?v=20261130i"></script>
+  <script defer src="js/reminder.js?v=20261130i"></script>
+  <script defer src="js/audio.js?v=20261130i"></script>
+  <script defer src="js/markdown.js?v=20261130i"></script>
+  <script defer src="js/app.js?v=20261130i"></script>
 </body>
 </html>

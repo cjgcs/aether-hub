@@ -226,6 +226,11 @@ export function mergeCloudStores(incoming, existing) {
   const exFood = existing.food || { customDishes: [], blockedIds: [] };
   const blockedIds = Array.from(new Set([...(inFood.blockedIds || []), ...(exFood.blockedIds || [])]));
 
+  const inInc = incoming.income || { streams: [], entries: [], deletedStreamIds: {}, deletedEntryIds: {} };
+  const exInc = existing.income || { streams: [], entries: [], deletedStreamIds: {}, deletedEntryIds: {} };
+  const delIncStreams = mergeTombstones(inInc.deletedStreamIds, exInc.deletedStreamIds);
+  const delIncEntries = mergeTombstones(inInc.deletedEntryIds, exInc.deletedEntryIds);
+
   return {
     version: 2,
     isDemo: Boolean(incoming.isDemo && existing.isDemo),
@@ -241,6 +246,12 @@ export function mergeCloudStores(incoming, existing) {
     days,
     habits: mergeById(incoming.habits || [], existing.habits || [], deletedHabitIds),
     countdowns: mergeById(incoming.countdowns || [], existing.countdowns || [], deletedCountdownIds),
+    income: {
+      streams: mergeById(inInc.streams || [], exInc.streams || [], delIncStreams),
+      entries: mergeById(inInc.entries || [], exInc.entries || [], delIncEntries),
+      deletedStreamIds: delIncStreams,
+      deletedEntryIds: delIncEntries
+    },
     news: mergeById(incoming.news || [], existing.news || [], deletedNewsIds),
     worldEvents: mergeById(incoming.worldEvents || [], existing.worldEvents || [], deletedEventIds),
     food: {
