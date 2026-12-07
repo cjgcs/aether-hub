@@ -104,7 +104,7 @@ function formatNowBeijing() {
 
 function classifyDomesticChannel(title, summary, fallbackChannel) {
   const text = (title + ' ' + summary).toLowerCase();
-  if (/芯片|ai|大模型|人工智能|手机|华为|小米|苹果|鸿蒙|机器人|开源|算力|半导体|科技|航天|卫星|新能源车|自动驾驶|电脑|软件|互联网|数码/.test(text)) {
+  if (/芯片|\bai\b|大模型|人工智能|手机|华为|小米|苹果|鸿蒙|机器人|开源|算力|半导体|科技|航天|卫星|新能源车|自动驾驶|电脑|软件|互联网|数码/.test(text)) {
     return 'tech';
   }
   if (/股市|a股|基金|etf|央行|利率|gdp|经济|金融|财报|营收|上市|ipo|融资|消费|楼市|房价|外贸|出口|证券|投资|银行|通胀|财税|黄金/.test(text)) {

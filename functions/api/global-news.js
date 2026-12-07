@@ -143,10 +143,10 @@ function detectGeo(title, summary) {
 
 function classifyGlobalCategory(title, summary) {
   const text = (title + ' ' + summary).toLowerCase();
-  if (/ai|人工智能|大模型|芯片|半导体|航天|太空|卫星|机器人|量子|生物|医药|科技|开源|苹果|英伟达|谷歌|微软|特斯拉|5g|6g/.test(text)) {
+  if (/\bai\b|人工智能|大模型|芯片|半导体|航天|太空|卫星|机器人|量子|生物|医药|科技|开源|苹果|英伟达|谷歌|微软|特斯拉|\b5g\b|\b6g\b/.test(text)) {
     return 'tech';
   }
-  if (/股市|美股|纳斯达克|美联储|央行|利率|降息|加息|汇率|美元|日元|欧元|通胀|gdp|经济|金融|贸易|关税|黄金|原油|债市|并购|财报|市场/.test(text)) {
+  if (/股市|美股|纳斯达克|美联储|央行|利率|降息|加息|汇率|美元|日元|欧元|通胀|\bgdp\b|经济|金融|贸易|关税|黄金|原油|债市|并购|财报|市场/.test(text)) {
     return 'economy';
   }
   if (/气候|环保|碳中和|新能源|光伏|风电|地震|台风|极端天气|洪水|海洋|生态|冰川|核能|能源转型/.test(text)) {
@@ -160,7 +160,7 @@ function classifyGlobalCategory(title, summary) {
 
 function assessImpact(title, summary, category) {
   const text = (title + ' ' + summary).toLowerCase();
-  if (/美联储|降息|加息|美股|关税|战争|冲突|停火|制裁|芯片|ai|人工智能|原油|黄金|央行|协议|峰会|突破|23小时|全球/.test(text)) {
+  if (/美联储|降息|加息|美股|关税|战争|冲突|停火|制裁|芯片|\bai\b|人工智能|原油|黄金|央行|协议|峰会|突破|23小时|全球/.test(text)) {
     return '高';
   }
   return category === 'economy' || category === 'geopolitics' ? '高' : '中';
@@ -173,7 +173,7 @@ function buildRuleAdvice(title, summary, category, location) {
   if (/美股|纳斯达克|道琼斯|23小时交易|股市|债市/.test(text)) {
     return '涉及海外核心资本市场交易规则或波动：持有美股/QDII 基金者建议检查仓位与止损策略，留意盘前盘后流动性变化，避免熬夜追涨杀跌。';
   }
-  if (/美联储|央行|降息|加息|利率|通胀|cpi/.test(text)) {
+  if (/美联储|央行|降息|加息|利率|通胀|\bcpi\b/.test(text)) {
     return '宏观利率预期直接影响全球资产定价与汇率：可关注美元/人民币汇率及债券、黄金配置节奏，暂缓高杠杆激进操作，以分散稳健为主。';
   }
   if (/汇率|美元|日元|欧元|英镑|黄金|原油|大宗商品|石油/.test(text)) {
@@ -182,7 +182,7 @@ function buildRuleAdvice(title, summary, category, location) {
   if (/关税|贸易|制裁|出口|供应链|航运|红海|运河/.test(text)) {
     return '跨境贸易与供应链扰动可能推高相关品类成本：外贸、跨境电商及制造业从业者建议提前核查备货周期与替代物流方案，做好价格缓冲。';
   }
-  if (/ai|大模型|人工智能|芯片|半导体|算力|机器人|开源/.test(text)) {
+  if (/\bai\b|大模型|人工智能|芯片|半导体|算力|机器人|开源/.test(text)) {
     return '全球 AI 与算力迭代正在重塑个人效率边界：建议评估自身工作流中可引入的新工具/端侧模型，持续跟进相关技能栈以保持职业竞争力。';
   }
   if (/航天|太空|卫星|量子|能源|新能源|核能|医药|生物/.test(text)) {
