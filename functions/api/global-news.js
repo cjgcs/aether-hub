@@ -281,7 +281,7 @@ function normalizeTitleKey(title) {
 
 async function fetchGlobalSource(source) {
   try {
-    const xml = await fetchTextWithTimeout(source.url, 4800);
+    const xml = await fetchTextWithTimeout(source.url, 7500);
     const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
     const results = [];
     for (const block of itemMatches) {
@@ -323,7 +323,28 @@ async function fetchGlobalSource(source) {
   }
 }
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept'
+};
+
+export async function onRequestOptions() {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function onRequestGet(context) {
+  const reqUrl = context && context.request ? new URL(context.request.url) : null;
+  const cacheKey = reqUrl ? new Request(`${reqUrl.origin}/api/global-news`, { method: 'GET' }) : null;
+  const edgeCache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
+
+  if (edgeCache && cacheKey && !(reqUrl && reqUrl.searchParams.get('fresh') === '1')) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) return cached;
+    } catch (_) {}
+  }
+
   const fetched = await Promise.all(GLOBAL_SOURCES.map(fetchGlobalSource));
   const seenKeys = new Set();
   const seenUrls = new Set();
@@ -374,9 +395,10 @@ export async function onRequestGet(context) {
 
   const activeSources = fetched.filter((f) => f.ok).map((f) => f.source);
   const aiEnhanced = finalItems.some((it) => it.adviceByAI);
+  const ok = finalItems.length > 0;
 
-  return new Response(JSON.stringify({
-    ok: finalItems.length > 0,
+  const response = new Response(JSON.stringify({
+    ok,
     count: finalItems.length,
     aiEnhanced,
     updatedAt: Date.now(),
@@ -384,9 +406,20 @@ export async function onRequestGet(context) {
     items: finalItems
   }), {
     status: 200,
-    headers: {
+    headers: Object.assign({
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=300'
-    }
+      'Cache-Control': ok ? 'public, max-age=180, s-maxage=180' : 'no-store'
+    }, CORS_HEADERS)
   });
+
+  if (ok && edgeCache && cacheKey) {
+    try {
+      const putPromise = edgeCache.put(cacheKey, response.clone());
+      if (context && typeof context.waitUntil === 'function') {
+        context.waitUntil(putPromise);
+      }
+    } catch (_) {}
+  }
+
+  return response;
 }
