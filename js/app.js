@@ -1715,7 +1715,7 @@
         persist();
         starBtn.textContent = item.bookmarked ? '★ 已收藏' : '☆ 收藏';
         if (isGlobal) renderWorldSidebar(); else renderNewsView();
-        renderCover();
+        renderCoverView();
         renderMarkdown();
         showToast(item.bookmarked ? '已收藏并纳入每日简报' : '已取消收藏', 'success');
       });
@@ -1797,7 +1797,7 @@
       try { localStorage.setItem('aether_cn_news_last_ts', String(nowTs)); } catch (e) {}
       persist();
       renderNewsView();
-      renderCover();
+      renderCoverView();
       renderBriefStrip();
       if (isManual) {
         var srcTxt = res.sources.length ? ('（' + res.sources.slice(0, 4).join(' / ') + ' 等）') : '';
@@ -1833,7 +1833,7 @@
       try { localStorage.setItem('aether_global_news_last_ts', String(nowTs)); } catch (e) {}
       persist();
       renderWorldView();
-      renderCover();
+      renderCoverView();
       renderBriefStrip();
       if (isManual) {
         showToast('已刷新 ' + res.items.length + ' 条全球新闻与建议（' + formatRefreshClock(nowTs) + '）', 'success');
@@ -2042,7 +2042,7 @@
       });
       card.querySelector('[data-act="star"]').addEventListener('click', function (e) {
         e.stopPropagation();
-        item.bookmarked = !item.bookmarked; persist(); renderNewsView(); renderCover(); renderMarkdown();
+        item.bookmarked = !item.bookmarked; persist(); renderNewsView(); renderCoverView(); renderMarkdown();
         showToast(item.bookmarked ? '已收藏，同步纳入每日 Markdown 简报' : '已取消收藏');
       });
       card.querySelector('[data-act="todo"]').addEventListener('click', function (e) {
@@ -4368,7 +4368,7 @@
       if (!ev.advice && World.generateAdvice) ev.advice = World.generateAdvice(ev);
       store.worldEvents.unshift(ev); selectedEventId = ev.id; persist();
       dom.formAddEvent.reset(); dom.addEventDialog.close();
-      renderWorldView(); renderCover(); renderBriefStrip(); renderMarkdown();
+      renderWorldView(); renderCoverView(); renderBriefStrip(); renderMarkdown();
       if (worldViewport) worldViewport.jumpTo2DForEvent(ev);
       showToast('已添加全球新闻并在地图高亮标注', 'success');
     });
@@ -4406,7 +4406,7 @@
         time: formatHHMM(new Date()), url: dom.nwInUrl.value.trim(), bookmarked: true
       });
       persist(); dom.formAddNews.reset(); dom.addNewsDialog.close();
-      renderNewsView(); renderCover(); renderBriefStrip(); renderMarkdown();
+      renderNewsView(); renderCoverView(); renderBriefStrip(); renderMarkdown();
       showToast('已收录到国内每日新闻并自动收藏', 'success');
     });
 
