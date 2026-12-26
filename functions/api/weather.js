@@ -192,6 +192,7 @@ async function resolveLocation(request, url) {
   const cityParam = url.searchParams.get('city');
   const adminParam = url.searchParams.get('admin') || '';
   const countryParam = url.searchParams.get('country') || '';
+  const autoParam = url.searchParams.get('auto') === '1';
 
   if (latParam !== null && lonParam !== null) {
     const lat = Number(latParam);
@@ -203,42 +204,12 @@ async function resolveLocation(request, url) {
         country: countryParam,
         lat,
         lon,
-        auto: false
+        auto: autoParam
       };
     }
   }
 
-  const cf = request && request.cf ? request.cf : null;
-  if (cf && cf.latitude && cf.longitude) {
-    const lat = Number(cf.latitude);
-    const lon = Number(cf.longitude);
-    if (Number.isFinite(lat) && Number.isFinite(lon)) {
-      return {
-        name: translateCityName(cf.city || cf.region || '上海'),
-        admin: cf.region || '',
-        country: cf.country || '',
-        lat,
-        lon,
-        auto: true
-      };
-    }
-  }
-
-  try {
-    const geo = await fetchJsonWithTimeout('https://ipwho.is/', 2200);
-    if (geo && geo.success && Number.isFinite(Number(geo.latitude)) && Number.isFinite(Number(geo.longitude))) {
-      return {
-        name: translateCityName(geo.city || geo.region || '上海'),
-        admin: geo.region || '',
-        country: geo.country || '',
-        lat: Number(geo.latitude),
-        lon: Number(geo.longitude),
-        auto: true
-      };
-    }
-  } catch (e) {}
-
-  return { name: '上海', admin: '上海市', country: '中国', lat: 31.2304, lon: 121.4737, auto: true };
+  return null;
 }
 
 function extractHHMM(isoStr) {
@@ -588,6 +559,16 @@ export async function onRequestGet(context) {
   }
 
   const location = await resolveLocation(request, url);
+  if (!location) {
+    return new Response(JSON.stringify({
+      ok: false,
+      error: 'LOCATION_REQUIRED',
+      message: '请通过手机定位或手动选择城市获取天气'
+    }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+    });
+  }
 
   try {
     const [payload, airQuality] = await Promise.all([
